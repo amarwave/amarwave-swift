@@ -2,6 +2,10 @@
 
 All notable changes to the AmarWave Swift SDK will be documented in this file.
 
+## 1.0.2
+
+- Docs: correct the Swift Package Manager version and cluster list.
+
 ## 1.0.0
 
 - Initial stable release.

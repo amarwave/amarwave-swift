@@ -22,7 +22,7 @@ public struct AmarWaveConfiguration {
     /// Named cluster. Automatically resolves `wsHost`, `wsPort`, `wssPort`,
     /// `apiHost`, and `apiPort` — no manual host/port setup needed.
     ///
-    /// Built-in values: `"default"`, `"local"`, `"eu"`, `"us"`, `"ap1"`, `"ap2"`.
+    /// Built-in values: `"default"`, `"eu"`, `"us"`, `"ap1"`, `"ap2"`.
     /// Explicit `wsHost`/`wsPort` values still take priority over the cluster.
     public var cluster: String
 
