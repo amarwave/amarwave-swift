@@ -10,6 +10,23 @@ final class AmarWaveTests: XCTestCase {
         XCTAssertEqual(config.resolvedApiHost, "amarwave.com")
     }
 
+    func testTLSIsOnByDefaultForTheCloud() {
+        XCTAssertTrue(AmarWaveConfiguration().useTLS)
+        XCTAssertTrue(AmarWaveConfiguration(cluster: "default").useTLS)
+        XCTAssertTrue(AmarWaveConfiguration(wsHost: "realtime.example.com").useTLS)
+    }
+
+    func testTLSIsOffByDefaultForALocalServer() {
+        XCTAssertFalse(AmarWaveConfiguration(cluster: "local").useTLS)
+        XCTAssertFalse(AmarWaveConfiguration(wsHost: "localhost", wsPort: 3001).useTLS)
+        XCTAssertFalse(AmarWaveConfiguration(wsHost: "127.0.0.1", wsPort: 3001).useTLS)
+    }
+
+    func testAnExplicitUseTLSAlwaysWins() {
+        XCTAssertFalse(AmarWaveConfiguration(cluster: "default", useTLS: false).useTLS)
+        XCTAssertTrue(AmarWaveConfiguration(cluster: "local", useTLS: true).useTLS)
+    }
+
     func testListenersReceiveEventsUntilRemoved() {
         let channel = AmarWaveChannel(name: "chat")
         var got: [String] = []

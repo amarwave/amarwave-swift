@@ -2,6 +2,15 @@
 
 All notable changes to the AmarWave Swift SDK will be documented in this file.
 
+## 1.0.3
+
+- Fix: TLS (`wss://`) is now on by default. Before, `AmarWaveConfiguration(cluster: "default")` connected with
+  plain `ws://`, which iOS blocks, so the Quick Start example never connected on a device or simulator.
+- The default stays plain `ws://` for a local server: `cluster: "local"`, or a `wsHost` of `localhost`,
+  `127.0.0.1` or `::1`.
+- An explicit `useTLS:` argument or `AMARWAVE_WS_TLS=true|false` still wins. If you connect to another host
+  over plain `ws://`, pass `useTLS: false`.
+
 ## 1.0.2
 
 - Docs: correct the Swift Package Manager version and cluster list.

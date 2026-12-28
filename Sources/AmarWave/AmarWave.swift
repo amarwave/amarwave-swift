@@ -34,6 +34,10 @@ public struct AmarWaveConfiguration {
     /// Secure WebSocket port (used when `useTLS` is true).
     public var wssPort: Int
     /// Whether to connect with `wss://` and TLS.
+    ///
+    /// Default: `true`. It is `false` by default only for a local server
+    /// (`cluster: "local"`, or a `wsHost` of `localhost`, `127.0.0.1` or `::1`).
+    /// iOS blocks plain `ws://` connections, so keep this `true` for the AmarWave cloud.
     public var useTLS: Bool
 
     /// HTTP API hostname for publishing events. Defaults to `wsHost` when `nil`.
@@ -80,7 +84,7 @@ public struct AmarWaveConfiguration {
     /// - `AMARWAVE_WS_HOST`       WebSocket hostname override
     /// - `AMARWAVE_WS_PORT`       WebSocket plain-text port override
     /// - `AMARWAVE_WSS_PORT`      WebSocket TLS port override
-    /// - `AMARWAVE_WS_TLS`        'true' to enable TLS        (default: false)
+    /// - `AMARWAVE_WS_TLS`        'true' or 'false'           (default: true; false for a local server)
     /// - `AMARWAVE_WS_PATH`       WebSocket upgrade path       (default: /ws)
     /// - `AMARWAVE_API_HOST`      HTTP API hostname override
     /// - `AMARWAVE_API_PORT`      HTTP API port override
@@ -112,10 +116,19 @@ public struct AmarWaveConfiguration {
         let clusterEntry = AmarWaveClusterHosts[resolvedCluster] ?? AmarWaveClusterHosts["default"]!
 
         self.cluster           = resolvedCluster
-        self.wsHost            = wsHost     ?? env["AMARWAVE_WS_HOST"]  ?? clusterEntry.wsHost
+        let resolvedWsHost     = wsHost     ?? env["AMARWAVE_WS_HOST"]  ?? clusterEntry.wsHost
+
+        // TLS is on by default: iOS blocks plain ws:// connections, and the AmarWave cloud is served over wss://.
+        // It is off by default only for a local server. An explicit `useTLS:` argument, or the
+        // AMARWAVE_WS_TLS environment variable, always wins.
+        let envTLS: Bool?      = env["AMARWAVE_WS_TLS"].map { $0.lowercased() == "true" }
+        let isLocalServer      = resolvedCluster == "local"
+            || ["localhost", "127.0.0.1", "::1"].contains(resolvedWsHost.lowercased())
+
+        self.wsHost            = resolvedWsHost
         self.wsPort            = wsPort     ?? env["AMARWAVE_WS_PORT"].flatMap(Int.init)  ?? clusterEntry.wsPort
         self.wssPort           = wssPort    ?? env["AMARWAVE_WSS_PORT"].flatMap(Int.init) ?? clusterEntry.wssPort
-        self.useTLS            = useTLS     ?? (env["AMARWAVE_WS_TLS"]?.lowercased() == "true")
+        self.useTLS            = useTLS     ?? envTLS ?? !isLocalServer
         self.wsPath            = wsPath     ?? env["AMARWAVE_WS_PATH"]  ?? "/ws"
         self.apiHost           = apiHost    ?? env["AMARWAVE_API_HOST"]
         self.apiPort           = apiPort    ?? env["AMARWAVE_API_PORT"].flatMap(Int.init) ?? clusterEntry.apiPort
