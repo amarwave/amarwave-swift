@@ -55,4 +55,39 @@ final class AmarWaveTests: XCTestCase {
         channel.flushQueue()
         XCTAssertEqual(sent, ["early"])
     }
+
+    func testPresenceChannelKeepsMemberList() {
+        let channel = AmarWavePresenceChannel(name: "presence-room")
+        var log: [String] = []
+        channel.bind(event: "member_added") { _ in log.append("+\(channel.memberCount)") }
+        channel.bind(event: "member_removed") { _ in log.append("-\(channel.memberCount)") }
+
+        channel.setMe(channelData: #"{"user_id":7,"user_info":{"name":"Me"}}"#)
+        channel.handleEvent("subscribed", data: ["presence": ["count": 1, "ids": ["7"], "hash": ["7": NSNull()]]])
+        XCTAssertEqual(channel.me?["user_id"] as? String, "7")
+        XCTAssertNotNil(channel.members["7"])
+
+        let ali: [String: Any] = ["user_id": "ali", "user_info": ["name": "Ali"]]
+        channel.handleEvent("amarwave_internal:member_added", data: ali)
+        XCTAssertEqual(channel.members["ali"]?["name"] as? String, "Ali")
+        channel.handleEvent("amarwave_internal:member_removed", data: ["user_id": "ali"])
+        XCTAssertEqual(log, ["+2", "-1"])
+    }
+
+    func testClientEventsNeedPrivateOrPresenceSubscription() {
+        var sent: [String] = []
+        func make(_ name: String) -> AmarWaveChannel {
+            AmarWaveChannel(name: name, clientEvent: { event, _ in sent.append(event); return true })
+        }
+        let channel = make("private-room")
+        XCTAssertFalse(channel.sendClientEvent(event: "typing"))
+        channel.setSubscribed(true)
+        XCTAssertTrue(channel.sendClientEvent(event: "typing", data: ["on": true]))
+        XCTAssertTrue(channel.sendClientEvent(event: "client-stop"))
+        XCTAssertEqual(sent, ["client-typing", "client-stop"])
+
+        let publicChannel = make("chat")
+        publicChannel.setSubscribed(true)
+        XCTAssertFalse(publicChannel.sendClientEvent(event: "typing"))
+    }
 }

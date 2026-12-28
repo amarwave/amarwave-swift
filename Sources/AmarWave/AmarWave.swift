@@ -210,9 +210,9 @@ public class AmarWave: NSObject {
         self.connection = AmarWaveConnection(appKey: appKey, configuration: cfg)
         super.init()
 
-        connection.onMessage = { [weak self] event, channelName, data in
+        connection.onMessage = { [weak self] event, channelName, data, id in
             guard let self else { return }
-            self.handleMessage(event: event, channelName: channelName, data: data)
+            self.handleMessage(event: event, channelName: channelName, data: data, id: id)
         }
         connection.onReconnected = { [weak self] in
             self?.resubscribeAll()
@@ -240,9 +240,15 @@ public class AmarWave: NSObject {
             self?.publish(channel: channelName, event: event, data: data, completion: completion)
         }
 
+        let clientEventFn: AmarWaveChannel.ClientEventFn = { [weak self] event, data in
+            guard let self, self.connection.state == .connected else { return false }
+            self.connection.send(["event": event, "channel": channelName, "data": data])
+            return true
+        }
+
         let channel: AmarWaveChannel = channelName.hasPrefix("presence-")
-            ? AmarWavePresenceChannel(name: channelName, publish: publishFn)
-            : AmarWaveChannel(name: channelName, publish: publishFn)
+            ? AmarWavePresenceChannel(name: channelName, publish: publishFn, clientEvent: clientEventFn)
+            : AmarWaveChannel(name: channelName, publish: publishFn, clientEvent: clientEventFn)
 
         channels[channelName] = channel
         lock.unlock()
@@ -344,10 +350,7 @@ public class AmarWave: NSObject {
                 guard let cdData = try? JSONSerialization.data(withJSONObject: cdMap),
                       let cdStr  = String(data: cdData, encoding: .utf8) else { return }
                 let sig = hmacSHA256(key: secret, message: "\(connection.socketId ?? ""):\(name):\(cdStr)")
-                connection.send([
-                    "event": "amarwave:subscribe",
-                    "data": ["channel": name, "auth": "\(appKey):\(sig)", "channel_data": cdStr],
-                ])
+                sendSubscribe(channel: channel, data: ["auth": "\(appKey):\(sig)", "channel_data": cdStr])
             } else {
                 authenticateViaEndpoint(channel: channel)
             }
@@ -355,19 +358,24 @@ public class AmarWave: NSObject {
             if let secret = config.appSecret, !secret.isEmpty {
                 // Client-side HMAC for private
                 let sig = hmacSHA256(key: secret, message: "\(connection.socketId ?? ""):\(name)")
-                connection.send([
-                    "event": "amarwave:subscribe",
-                    "data": ["channel": name, "auth": "\(appKey):\(sig)"],
-                ])
+                sendSubscribe(channel: channel, data: ["auth": "\(appKey):\(sig)"])
             } else {
                 authenticateViaEndpoint(channel: channel)
             }
         } else {
-            connection.send([
-                "event": "amarwave:subscribe",
-                "data": ["channel": name],
-            ])
+            sendSubscribe(channel: channel, data: [:])
         }
+    }
+
+    private func sendSubscribe(channel: AmarWaveChannel, data: [String: Any]) {
+        var data = data
+        data["channel"] = channel.name
+        // After a reconnect the server first sends what this channel missed.
+        if let id = channel.lastEventId { data["last_event_id"] = id }
+        if let cd = data["channel_data"] as? String {
+            (channel as? AmarWavePresenceChannel)?.setMe(channelData: cd)
+        }
+        connection.send(["event": "amarwave:subscribe", "data": data])
     }
 
     private func authenticateViaEndpoint(channel: AmarWaveChannel) {
@@ -398,13 +406,13 @@ public class AmarWave: NSObject {
                 print("[AmarWave] Auth response for \(channel.name) was invalid.")
                 return
             }
-            var subData: [String: Any] = ["channel": channel.name, "auth": auth]
+            var subData: [String: Any] = ["auth": auth]
             if let cd = json["channel_data"] as? String { subData["channel_data"] = cd }
-            self.connection.send(["event": "amarwave:subscribe", "data": subData])
+            self.sendSubscribe(channel: channel, data: subData)
         }.resume()
     }
 
-    private func handleMessage(event: String, channelName: String?, data: Any) {
+    private func handleMessage(event: String, channelName: String?, data: Any, id: String?) {
         guard let channelName else { return }
         lock.lock()
         let channel = channels[channelName]
@@ -413,6 +421,7 @@ public class AmarWave: NSObject {
         switch event {
         case "amarwave_internal:subscription_succeeded":
             channel?.setSubscribed(true)
+            if channel?.lastEventId == nil { channel?.lastEventId = id }
             channel?.flushQueue()
             channel?.handleEvent("subscribed", data: data)
             channel?.handleEvent("amarwave_internal:subscription_succeeded", data: data)
@@ -424,6 +433,7 @@ public class AmarWave: NSObject {
         case "amarwave_internal:member_removed":
             (channel as? AmarWavePresenceChannel)?.handleEvent(event, data: data)
         default:
+            if let id { channel?.lastEventId = id }
             channel?.handleEvent(event, data: data)
         }
     }

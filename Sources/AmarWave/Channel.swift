@@ -41,6 +41,18 @@ open class AmarWaveChannel: NSObject {
 
     private var _publishFn: PublishFn?
 
+    /// Closure type used to send a client event over the WebSocket.
+    typealias ClientEventFn = (_ event: String, _ data: [String: Any]) -> Bool
+
+    private let _clientEventFn: ClientEventFn?
+
+    /// The last event received, or where the subscription started.
+    var lastEventId: String? {
+        get { lock.lock(); defer { lock.unlock() }; return _lastEventId }
+        set { lock.lock(); defer { lock.unlock() }; _lastEventId = newValue }
+    }
+    private var _lastEventId: String?
+
     private struct QueuedPublish {
         let event: String
         let data: [String: Any]
@@ -52,9 +64,10 @@ open class AmarWaveChannel: NSObject {
 
     // MARK: - Init
 
-    init(name: String, publish: PublishFn? = nil) {
+    init(name: String, publish: PublishFn? = nil, clientEvent: ClientEventFn? = nil) {
         self.name = name
         self._publishFn = publish
+        self._clientEventFn = clientEvent
         super.init()
     }
 
@@ -184,6 +197,27 @@ open class AmarWaveChannel: NSObject {
         return self
     }
 
+    /// Send an event straight to the others on this `private-` or `presence-`
+    /// channel, for example "is typing". Needs no App Secret. You do not get
+    /// your own event, and it is not sent again after a reconnect.
+    ///
+    /// The name gets `client-` in front if it is not there yet, so the others
+    /// bind `client-typing` here.
+    ///
+    /// ```swift
+    /// channel.sendClientEvent(event: "typing", data: ["name": "Ali"])
+    /// ```
+    /// - Returns: `false` when not subscribed, or on a public channel.
+    @discardableResult
+    public func sendClientEvent(event: String, data: [String: Any] = [:]) -> Bool {
+        guard name.hasPrefix("private-") || name.hasPrefix("presence-") else {
+            print("[AmarWave] Client events work only on private- and presence- channels.")
+            return false
+        }
+        guard isSubscribed, let send = _clientEventFn else { return false }
+        return send(event.hasPrefix("client-") ? event : "client-\(event)", data)
+    }
+
     // MARK: - Internal
 
     func setSubscribed(_ value: Bool) {
@@ -228,7 +262,7 @@ public final class AmarWavePresenceChannel: AmarWaveChannel {
     /// All currently subscribed members, keyed by their `user_id`.
     public private(set) var members: [String: [String: Any]] = [:]
 
-    /// The current user's presence data (set when subscription is confirmed).
+    /// You, as your server signed it: `["user_id": ..., "user_info": ...]`.
     public private(set) var me: [String: Any]?
 
     /// Number of members currently subscribed to this channel.
@@ -238,15 +272,23 @@ public final class AmarWavePresenceChannel: AmarWaveChannel {
 
     // MARK: - Internal
 
+    /// Reads who this user is from the signed channel_data.
+    func setMe(channelData: String) {
+        guard let object = try? JSONSerialization.jsonObject(with: Data(channelData.utf8)),
+              let dict = object as? [String: Any],
+              let userId = dict["user_id"] else { return }
+        me = ["user_id": "\(userId)", "user_info": dict["user_info"] as? [String: Any] ?? [:]]
+    }
+
     override func handleEvent(_ event: String, data: Any) {
         switch event {
         case "amarwave_internal:subscription_succeeded", "subscribed":
             // Server sends presence data: { "presence": { "count": N, "ids": [...], "hash": {...} } }
             if let dict = data as? [String: Any],
                let presence = dict["presence"] as? [String: Any],
-               let hash = presence["hash"] as? [String: [String: Any]] {
+               let hash = presence["hash"] as? [String: Any] {
                 membersLock.lock()
-                members = hash
+                members = hash.mapValues { $0 as? [String: Any] ?? [:] } // user_info may be null
                 membersLock.unlock()
             }
 
@@ -275,5 +317,10 @@ public final class AmarWavePresenceChannel: AmarWaveChannel {
 
         // Always forward to user-registered handlers
         super.handleEvent(event, data: data)
+        if event == "amarwave_internal:member_added" {
+            super.handleEvent("member_added", data: data)
+        } else if event == "amarwave_internal:member_removed" {
+            super.handleEvent("member_removed", data: data)
+        }
     }
 }

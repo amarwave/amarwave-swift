@@ -2,6 +2,12 @@
 
 All notable changes to the AmarWave Swift SDK will be documented in this file.
 
+## 1.1.0
+
+- Presence channels: `members`, `memberCount` and `me` now work, with the events `member_added` and `member_removed`.
+- `sendClientEvent` sends a client event on a private or presence channel.
+- After a lost connection, the package gets the events it missed.
+
 ## 1.0.3
 
 - Fix: TLS (`wss://`) is now on by default. Before, `AmarWaveConfiguration(cluster: "default")` connected with

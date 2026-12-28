@@ -35,7 +35,8 @@ public final class AmarWaveConnection: NSObject, URLSessionWebSocketDelegate {
 
     // MARK: - Internal Callbacks (used by AmarWave)
 
-    var onMessage: ((String, String?, Any) -> Void)?
+    /// Event, channel, data and the event's ID.
+    var onMessage: ((String, String?, Any, String?) -> Void)?
     var onReconnected: (() -> Void)?
     var onStateChange: ((ConnectionState) -> Void)?
 
@@ -139,7 +140,7 @@ public final class AmarWaveConnection: NSObject, URLSessionWebSocketDelegate {
         let port   = config.useTLS ? config.wssPort : config.wsPort
         let defaultPort = config.useTLS ? 443 : 80
         let portSuffix  = port == defaultPort ? "" : ":\(port)"
-        guard let url = URL(string: "\(scheme)://\(config.wsHost)\(portSuffix)\(config.wsPath)?app_key=\(appKey)") else {
+        guard let url = URL(string: "\(scheme)://\(config.wsHost)\(portSuffix)\(config.wsPath)?app_key=\(appKey)&members=1") else {
             print("[AmarWave] Invalid WebSocket URL.")
             state = .failed
             return
@@ -234,7 +235,7 @@ public final class AmarWaveConnection: NSObject, URLSessionWebSocketDelegate {
             fireHandlers(event: "error", data: parsedData)
 
         default:
-            onMessage?(event, channel, parsedData)
+            onMessage?(event, channel, parsedData, json["id"] as? String)
         }
     }
 

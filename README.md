@@ -34,7 +34,7 @@ Or add to `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/amarwave/amarwave-swift", from: "1.0.3"),
+    .package(url: "https://github.com/amarwave/amarwave-swift", from: "1.1.0"),
 ],
 targets: [
     .target(name: "YourApp", dependencies: ["AmarWave"]),
@@ -196,17 +196,17 @@ Presence channels (`presence-`) track which users are online.
 ```swift
 let presence = aw.subscribe(to: "presence-lobby") as! AmarWavePresenceChannel
 
-presence.bind(event: "subscription_succeeded") { _ in
+presence.bind(event: "subscribed") { _ in
     print("Members online:", presence.memberCount)
     print("My info:", presence.me ?? [:])
 }
 
-presence.bind(event: "pusher_internal:member_added") { data in
+presence.bind(event: "member_added") { data in
     print("User joined:", data)
     print("Total members:", presence.memberCount)
 }
 
-presence.bind(event: "pusher_internal:member_removed") { data in
+presence.bind(event: "member_removed") { data in
     print("User left:", data)
 }
 
@@ -214,7 +214,15 @@ presence.bind(event: "pusher_internal:member_removed") { data in
 for (userId, info) in presence.members {
     print("User \(userId):", info["name"] ?? "")
 }
+
+// To the other members, not through your server
+presence.sendClientEvent(event: "typing", data: ["on": true])
+presence.bind(event: "client-typing") { data in print(data) }
 ```
+
+`sendClientEvent` sends to the other members without your server. It works on `private-` and `presence-` channels and gives `false` when you are not subscribed yet.
+
+After a lost connection the package joins your channels again and gets the events it missed. AmarWave keeps about the last 500 events of a channel, for up to 24 hours.
 
 ---
 
