@@ -2,6 +2,10 @@
 
 All notable changes to the AmarWave Swift SDK will be documented in this file.
 
+## 1.2.0
+
+- New: Beams, push notifications for your app through your own Firebase project. See `aw.beams()`.
+
 ## 1.1.1
 
 - TLS is now also off by default for these local servers: `*.localhost`, `127.x.x.x`, `10.x.x.x`, `172.16.x.x` to `172.31.x.x` and `192.168.x.x`. Before, only `localhost`, `127.0.0.1` and `::1` counted as local.

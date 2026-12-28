@@ -34,7 +34,7 @@ Or add to `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/amarwave/amarwave-swift", from: "1.1.1"),
+    .package(url: "https://github.com/amarwave/amarwave-swift", from: "1.2.0"),
 ],
 targets: [
     .target(name: "YourApp", dependencies: ["AmarWave"]),
@@ -120,6 +120,26 @@ If you set `wsHost` and `apiHost`, both use the same setting, and `wsHost` decid
 An app that connects to amarwave.com needs none of this.
 
 ---
+
+## Beams: push notifications
+
+Notifications arrive also when the app is closed. They go through your own Firebase project. First upload its key file in the AmarWave dashboard under **Beams**; the [guide](https://amarwave.com/docs/beams-phones) shows each step.
+
+```swift
+let aw    = AmarWave(appKey: "YOUR_APP_KEY")
+let beams = aw.beams()
+
+// After the user allowed notifications
+let token = try await Messaging.messaging().token()
+try await beams.start(fcmToken: token)
+try await beams.addInterest("news")
+
+// Link the phone to a user. Your server confirms it.
+// aw.beams(authEndpoint: URL(string: "https://your-site.com/beams/auth"), authHeaders: ["Authorization": "Bearer \(login)"])
+// try await beams.setUser("user-123")
+```
+
+Call `start` each time the app starts, and when Firebase gives a new token. Send from your server, never from the app.
 
 ## Connection Events
 

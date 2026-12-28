@@ -308,13 +308,7 @@ public class AmarWave: NSObject {
         data: [String: Any] = [:],
         completion: ((Bool) -> Void)? = nil
     ) -> URLSessionDataTask? {
-        // Port 443 implies HTTPS regardless of useTLS (cloud cluster resolves apiPort to 443)
-        let useTLSForApi   = config.useTLS || config.apiPort == 443
-        let scheme         = useTLSForApi ? "https" : "http"
-        let defaultApiPort = useTLSForApi ? 443 : 80
-        let portSuffix = config.apiPort == defaultApiPort ? "" : ":\(config.apiPort)"
-        let urlStr = "\(scheme)://\(config.resolvedApiHost)\(portSuffix)\(config.apiPath)"
-        guard let url = URL(string: urlStr) else {
+        guard let url = URL(string: apiOrigin + config.apiPath) else {
             completion?(false); return nil
         }
 
@@ -348,7 +342,28 @@ public class AmarWave: NSObject {
         return task
     }
 
+    /// Push notifications for this app. Create it once and keep it.
+    ///
+    /// - Parameters:
+    ///   - authEndpoint: Full address on your server that confirms the user. Needed for `setUser`.
+    ///   - authHeaders: Extra headers for `authEndpoint`, such as the login token of the user.
+    ///   - defaults: Where the device is remembered.
+    public func beams(
+        authEndpoint: URL? = nil,
+        authHeaders: [String: String] = [:],
+        defaults: UserDefaults = .standard
+    ) -> Beams {
+        Beams(apiOrigin: apiOrigin, appKey: appKey, authEndpoint: authEndpoint, authHeaders: authHeaders, defaults: defaults)
+    }
+
     // MARK: - Internal
+
+    private var apiOrigin: String {
+        // Port 443 implies HTTPS regardless of useTLS (cloud cluster resolves apiPort to 443)
+        let useTLSForApi = config.useTLS || config.apiPort == 443
+        let portSuffix   = config.apiPort == (useTLSForApi ? 443 : 80) ? "" : ":\(config.apiPort)"
+        return "\(useTLSForApi ? "https" : "http")://\(config.resolvedApiHost)\(portSuffix)"
+    }
 
     private func sendSubscribe(channel: AmarWaveChannel) {
         guard connection.state == .connected else { return }
