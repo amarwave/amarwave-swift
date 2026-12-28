@@ -34,7 +34,7 @@ Or add to `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/amarwave/amarwave-swift", from: "1.1.0"),
+    .package(url: "https://github.com/amarwave/amarwave-swift", from: "1.1.1"),
 ],
 targets: [
     .target(name: "YourApp", dependencies: ["AmarWave"]),
@@ -70,7 +70,7 @@ channel.bind(event: "new-message") { data in
 ```swift
 let config = AmarWaveConfiguration(
     cluster: "default",         // resolves amarwave.com automatically
-    useTLS: true,               // wss:// (this is the default; see the note below)
+    useTLS: true,               // wss:// (this is the default; see Local development)
     authEndpoint: "https://your-api.com/broadcasting/auth",  // for private/presence
     authHeaders: [
         "Authorization": "Bearer \(token)"
@@ -85,10 +85,39 @@ let config = AmarWaveConfiguration(
 let aw = AmarWave(appKey: "your-key", configuration: config)
 ```
 
-**TLS is on by default.** The client connects with `wss://` unless you point it at a local server
-(`cluster: "local"`, or a `wsHost` of `localhost`, `127.0.0.1` or `::1`), where the default is plain `ws://`.
-Pass `useTLS: false` to use plain `ws://` with any other host. iOS blocks plain `ws://` connections
-unless the app has an App Transport Security exception.
+### Local development
+
+TLS (`wss://` and `https://`) is on by default. So this code works the same on `localhost` and in production:
+
+```swift
+let aw = AmarWave(appKey: "YOUR_APP_KEY", configuration: AmarWaveConfiguration(cluster: "default"))
+```
+
+What counts is the server that you connect to, not where your app runs. TLS is off by default only for a server on your own PC or network:
+
+- `localhost`, and names that end with `.localhost`
+- `127.x.x.x` and `::1`
+- `10.x.x.x`, `172.16.x.x` to `172.31.x.x` and `192.168.x.x`
+
+```swift
+let config = AmarWaveConfiguration(wsHost: "192.168.1.5", wsPort: 3001)
+```
+
+For any other server without TLS, also a name like `mypc.local`, set `useTLS: false`. Your own `true` or `false` always wins.
+
+If you set `wsHost` and `apiHost`, both use the same setting, and `wsHost` decides it.
+
+**iOS** has its own rule. Its App Transport Security blocks plain connections, and since iOS 17 also those to IP addresses. Add this to `Info.plist`:
+
+```xml
+<key>NSAppTransportSecurity</key>
+<dict>
+    <key>NSAllowsLocalNetworking</key>
+    <true/>
+</dict>
+```
+
+An app that connects to amarwave.com needs none of this.
 
 ---
 

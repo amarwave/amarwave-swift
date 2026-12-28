@@ -22,6 +22,17 @@ final class AmarWaveTests: XCTestCase {
         XCTAssertFalse(AmarWaveConfiguration(wsHost: "127.0.0.1", wsPort: 3001).useTLS)
     }
 
+    func testLocalNetworkAddressesAreLocal() {
+        for host in ["localhost", "app.localhost", "127.0.0.1", "127.8.8.8", "::1", "10.0.2.2", "192.168.1.5", "172.16.0.9", "172.31.255.1"] {
+            XCTAssertFalse(AmarWaveConfiguration(wsHost: host).useTLS, host)
+        }
+        for host in ["realtime.example.com", "172.15.0.1", "172.32.0.1", "11.0.0.1", "192.169.1.1", "10.example.com", "localhost.example.com", "10.0.0.1.example.com"] {
+            XCTAssertTrue(AmarWaveConfiguration(wsHost: host).useTLS, host)
+        }
+        XCTAssertFalse(AmarWaveConfiguration(wsHost: "realtime.example.com", useTLS: false).useTLS)
+        XCTAssertTrue(AmarWaveConfiguration(wsHost: "192.168.1.5", useTLS: true).useTLS)
+    }
+
     func testAnExplicitUseTLSAlwaysWins() {
         XCTAssertFalse(AmarWaveConfiguration(cluster: "default", useTLS: false).useTLS)
         XCTAssertTrue(AmarWaveConfiguration(cluster: "local", useTLS: true).useTLS)

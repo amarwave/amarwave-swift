@@ -2,6 +2,12 @@
 
 All notable changes to the AmarWave Swift SDK will be documented in this file.
 
+## 1.1.1
+
+- TLS is now also off by default for these local servers: `*.localhost`, `127.x.x.x`, `10.x.x.x`, `172.16.x.x` to `172.31.x.x` and `192.168.x.x`. Before, only `localhost`, `127.0.0.1` and `::1` counted as local.
+- For all other servers TLS stays on by default. Do you connect to a public host without TLS? Set `useTLS: false`.
+- Do you use TLS on a local network address? Set `useTLS: true`.
+
 ## 1.1.0
 
 - Presence channels: `members`, `memberCount` and `me` now work, with the events `member_added` and `member_removed`.
