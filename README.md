@@ -34,7 +34,7 @@ Or add to `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/amarwave/amarwave-swift", from: "1.0.2"),
+    .package(url: "https://github.com/amarwave/amarwave-swift", from: "1.0.3"),
 ],
 targets: [
     .target(name: "YourApp", dependencies: ["AmarWave"]),
@@ -70,7 +70,7 @@ channel.bind(event: "new-message") { data in
 ```swift
 let config = AmarWaveConfiguration(
     cluster: "default",         // resolves amarwave.com automatically
-    useTLS: true,               // true = wss://
+    useTLS: true,               // wss:// (this is the default; see the note below)
     authEndpoint: "https://your-api.com/broadcasting/auth",  // for private/presence
     authHeaders: [
         "Authorization": "Bearer \(token)"
@@ -84,6 +84,11 @@ let config = AmarWaveConfiguration(
 
 let aw = AmarWave(appKey: "your-key", configuration: config)
 ```
+
+**TLS is on by default.** The client connects with `wss://` unless you point it at a local server
+(`cluster: "local"`, or a `wsHost` of `localhost`, `127.0.0.1` or `::1`), where the default is plain `ws://`.
+Pass `useTLS: false` to use plain `ws://` with any other host. iOS blocks plain `ws://` connections
+unless the app has an App Transport Security exception.
 
 ---
 
