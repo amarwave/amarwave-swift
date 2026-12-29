@@ -116,6 +116,14 @@ public actor Beams {
         }
     }
 
+    /// Tell AmarWave that somebody opened a notification, for the report in the dashboard.
+    /// Pass `response.notification.request.content.userInfo` of the tap. It never fails, and
+    /// does nothing with a notification that is not from AmarWave.
+    public nonisolated func opened(_ userInfo: [AnyHashable: Any]) async {
+        guard let report = userInfo["amarwave_report"] as? String, !report.isEmpty else { return }
+        await sendReport(report)
+    }
+
     /// Stop notifications and forget this device.
     public func stop() async throws {
         try await run {
@@ -130,6 +138,11 @@ public actor Beams {
     }
 
     // MARK: - Internal
+
+    private func sendReport(_ report: String) async {
+        // Offline: a report is not worth an error.
+        _ = try? await post("/reports", ["report": report, "event": "opened"])
+    }
 
     /// One change at a time: an actor alone lets others in while it waits for the server.
     private func run(_ work: @escaping @Sendable () async throws -> Void) async throws {

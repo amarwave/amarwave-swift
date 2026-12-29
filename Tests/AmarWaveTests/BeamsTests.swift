@@ -6,12 +6,14 @@ private final class FakeServer: URLProtocol {
     static var devices: [String: [String: Any]] = [:]
     static var next  = 1
     static var calls = 0
+    static var reports: [String] = []
     private static let lock = NSLock()
 
     static func reset() {
         devices = [:]
         next    = 1
         calls   = 0
+        reports = []
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -48,6 +50,10 @@ private final class FakeServer: URLProtocol {
         if url.host == "shop.example.com" {
             guard login == "Bearer ali" else { return (404, [:]) }
             return (200, ["auth": "KEY:signature"])
+        }
+        if url.path == "/api/v1/beams/browser/reports" {
+            reports.append("\(req["report"] ?? "") \(req["event"] ?? "")")
+            return (200, [:])
         }
         let parts = url.path.replacingOccurrences(of: "/api/v1/beams/browser/devices", with: "").components(separatedBy: "/")
         if parts.count == 1 {
@@ -155,5 +161,12 @@ final class BeamsTests: XCTestCase {
         state = await again.state
         XCTAssertNil(state)
         XCTAssertTrue(FakeServer.devices.isEmpty)
+    }
+
+    func testBeamsReportsWhatWasOpened() async {
+        let phone = beams()
+        await phone.opened(["url": "/from-somebody-else"])
+        await phone.opened(["amarwave_report": "c1", "url": "/inbox"])
+        XCTAssertEqual(FakeServer.reports, ["c1 opened"])
     }
 }

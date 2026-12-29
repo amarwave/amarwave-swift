@@ -2,6 +2,10 @@
 
 All notable changes to the AmarWave Swift SDK will be documented in this file.
 
+## 1.4.0
+
+- New: `beams.opened()` tells AmarWave that somebody opened a notification. You see the numbers in the dashboard.
+
 ## 1.3.0
 
 - New: `aw.signin()` says which user is on the connection, and `aw.user` gets the events your server sends to this user.

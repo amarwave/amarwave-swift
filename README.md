@@ -34,7 +34,7 @@ Or add to `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/amarwave/amarwave-swift", from: "1.3.0"),
+    .package(url: "https://github.com/amarwave/amarwave-swift", from: "1.4.0"),
 ],
 targets: [
     .target(name: "YourApp", dependencies: ["AmarWave"]),
@@ -140,6 +140,17 @@ try await beams.addInterest("news")
 ```
 
 Call `start` each time the app starts, and when Firebase gives a new token. Send from your server, never from the app.
+
+### See who opened a notification
+
+The dashboard shows how many people opened each notification when your app tells it:
+
+```swift
+// In your UNUserNotificationCenterDelegate
+func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    await beams.opened(response.notification.request.content.userInfo)
+}
+```
 
 ## Connection Events
 
