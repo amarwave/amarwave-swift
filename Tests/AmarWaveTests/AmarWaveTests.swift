@@ -101,4 +101,44 @@ final class AmarWaveTests: XCTestCase {
         publicChannel.setSubscribed(true)
         XCTAssertFalse(publicChannel.sendClientEvent(event: "typing"))
     }
+
+    func testUserEventsAndCacheMiss() {
+        let aw = AmarWave(appKey: "test-key", configuration: AmarWaveConfiguration(wsHost: "127.0.0.1", wsPort: 9))
+        defer { aw.disconnect() }
+        func server(_ event: String, _ channel: String?, _ data: [String: Any], id: String? = nil) {
+            aw.handleMessage(event: event, channelName: channel, data: data, id: id)
+        }
+        var got: [String] = []
+        aw.user.bind(event: "signed_in") { got.append("signed_in \(($0 as? [String: Any])?["name"] as? String ?? "")") }
+        aw.user.bind(event: "order") { got.append("order \(($0 as? [String: Any])?["n"] as? Int ?? 0)") }
+
+        server("amarwave:signin_success", nil, ["user_data": #"{"id":"7","name":"Ali"}"#])
+        XCTAssertNil(aw.channel("#server-to-user-7"))
+        server("amarwave_internal:subscription_succeeded", "#server-to-user-7", [:], id: "5-0")
+        server("order", "#server-to-user-7", ["n": 1], id: "6-0")
+        server("order", "#server-to-user-8", ["n": 2])
+        XCTAssertEqual(got.last, "order 1")
+        XCTAssertEqual(got.count, 2)
+        XCTAssertEqual(aw.user.channel(named: "#server-to-user-7")?.lastEventId, "6-0")
+
+        var missed = 0
+        aw.subscribe(to: "cache-btc").bind(event: "cache_miss") { _ in missed += 1 }
+        server("amarwave:cache_miss", "cache-btc", [:])
+        XCTAssertEqual(missed, 1)
+
+        server("amarwave:disconnected", nil, ["reason": "user_disconnected", "code": 4009])
+        XCTAssertEqual(aw.connection.state, .disconnected)
+        XCTAssertNil(aw.user.id)
+    }
+
+    func testUserIsForgottenWhenTheConnectionIsLost() {
+        let user = AmarWaveUser()
+        let channel = user.signedIn(["id": "7", "name": "Ali"])
+        XCTAssertEqual(user.id, "7")
+        XCTAssertEqual(user.data?["name"] as? String, "Ali")
+        user.left()
+        XCTAssertNil(user.id)
+        XCTAssertTrue(user.signedIn(["id": "7"]) === channel, "kept, so that missed events arrive")
+        XCTAssertNil(user.signedIn([:]))
+    }
 }

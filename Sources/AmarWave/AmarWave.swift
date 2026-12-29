@@ -69,6 +69,8 @@ public struct AmarWaveConfiguration {
     /// URL of your server-side channel authentication endpoint.
     /// Required for private/presence channels when `appSecret` is nil.
     public var authEndpoint: String?
+    /// Full address on your server that confirms the user for `signin()`.
+    public var userAuthEndpoint: String?
     /// Extra HTTP headers to send with authentication requests.
     public var authHeaders: [String: String]
 
@@ -104,6 +106,7 @@ public struct AmarWaveConfiguration {
     /// - `AMARWAVE_API_PATH`      HTTP API trigger path        (default: /api/v1/trigger)
     /// - `AMARWAVE_APP_SECRET`    App secret for HMAC auth
     /// - `AMARWAVE_AUTH_ENDPOINT` Channel auth endpoint URL
+    /// - `AMARWAVE_USER_AUTH_ENDPOINT` User sign-in endpoint URL
     public init(
         cluster: String = "default",
         wsHost: String? = nil,
@@ -122,7 +125,8 @@ public struct AmarWaveConfiguration {
         maxReconnectDelay: TimeInterval = 30,
         maxRetries: Int = 6,
         pongTimeout: TimeInterval = 30,
-        disableStats: Bool = false
+        disableStats: Bool = false,
+        userAuthEndpoint: String? = nil
     ) {
         let env = ProcessInfo.processInfo.environment
         let resolvedCluster = env["AMARWAVE_CLUSTER"] ?? cluster
@@ -148,6 +152,7 @@ public struct AmarWaveConfiguration {
         self.appSecret         = appSecret  ?? env["AMARWAVE_APP_SECRET"]
         self.authEndpoint      = authEndpoint ?? env["AMARWAVE_AUTH_ENDPOINT"]
         self.authHeaders       = authHeaders
+        self.userAuthEndpoint  = userAuthEndpoint ?? env["AMARWAVE_USER_AUTH_ENDPOINT"]
         self.activityTimeout   = activityTimeout
         self.reconnectDelay    = reconnectDelay
         self.maxReconnectDelay = maxReconnectDelay
@@ -194,6 +199,13 @@ public class AmarWave: NSObject {
     /// Exposes connection state and lifecycle events.
     public let connection: AmarWaveConnection
 
+    /// The signed-in user. See `signin()`.
+    public let user = AmarWaveUser()
+
+    /// Close code of the server after it disconnected the user.
+    private static let userDisconnected = 4009
+
+    private var signinWanted = false
     private let appKey: String
     private let config: AmarWaveConfiguration
     private var channels: [String: AmarWaveChannel] = [:]
@@ -228,6 +240,15 @@ public class AmarWave: NSObject {
         }
         connection.onReconnected = { [weak self] in
             self?.resubscribeAll()
+            self?.signinIfWanted()
+        }
+        connection.onStateChange = { [weak self] state in
+            if state != .connected { self?.user.left() }
+        }
+        connection.bind(event: "error") { [weak self] data in
+            if let message = (data as? [String: Any])?["message"] as? String, message.hasPrefix("user sign-in") {
+                self?.user.fire("error", message)
+            }
         }
         connection.connect()
     }
@@ -286,6 +307,25 @@ public class AmarWave: NSObject {
     public func channel(_ name: String) -> AmarWaveChannel? {
         lock.lock(); defer { lock.unlock() }
         return channels[name]
+    }
+
+    /// Say which user is on this connection. Your server at `userAuthEndpoint` confirms it.
+    /// After a reconnect it is done again.
+    ///
+    /// ```swift
+    /// aw.user.bind(event: "new-order") { order in print(order) }
+    /// aw.signin()
+    /// ```
+    public func signin() {
+        lock.lock()
+        signinWanted = true
+        lock.unlock()
+        if connection.state == .connected, user.id == nil { signinIfWanted() }
+    }
+
+    /// Connect again after `disconnect()`, or after your server disconnected this user.
+    public func connect() {
+        connection.connect()
     }
 
     /// Disconnect the WebSocket and stop all reconnect attempts.
@@ -405,6 +445,36 @@ public class AmarWave: NSObject {
         connection.send(["event": "amarwave:subscribe", "data": data])
     }
 
+    private func signinIfWanted() {
+        lock.lock()
+        let wanted = signinWanted
+        lock.unlock()
+        guard wanted, let socketId = connection.socketId else { return }
+        guard let endpoint = config.userAuthEndpoint, let url = URL(string: endpoint) else {
+            user.fire("error", "userAuthEndpoint is not configured")
+            return
+        }
+
+        var req        = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        for (k, v) in config.authHeaders { req.setValue(v, forHTTPHeaderField: k) }
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["socket_id": socketId])
+
+        URLSession.shared.dataTask(with: req) { [weak self] data, response, error in
+            // Connected again meanwhile: the new connection signs in by itself.
+            guard let self, self.connection.socketId == socketId else { return }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard (200..<300).contains(status), let data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let auth = json["auth"] as? String, let userData = json["user_data"] as? String else {
+                self.user.fire("error", error?.localizedDescription ?? "Auth failed: HTTP \(status)")
+                return
+            }
+            self.connection.send(["event": "amarwave:signin", "data": ["auth": auth, "user_data": userData]])
+        }.resume()
+    }
+
     private func authenticateViaEndpoint(channel: AmarWaveChannel) {
         guard let socketId = connection.socketId else { return }
         guard let endpoint = config.authEndpoint,
@@ -439,11 +509,25 @@ public class AmarWave: NSObject {
         }.resume()
     }
 
-    private func handleMessage(event: String, channelName: String?, data: Any, id: String?) {
+    func handleMessage(event: String, channelName: String?, data: Any, id: String?) {
+        if event == "amarwave:signin_success" {
+            if let text = (data as? [String: Any])?["user_data"] as? String,
+               let signed = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+               let channel = user.signedIn(signed) {
+                sendSubscribe(channel: channel)
+            }
+            return
+        }
+        if event == "amarwave:disconnected" {
+            // The server closed the connections of this user: do not come back.
+            if (data as? [String: Any])?["code"] as? Int == Self.userDisconnected { connection.disconnect() }
+            return
+        }
         guard let channelName else { return }
         lock.lock()
-        let channel = channels[channelName]
+        let subscribed = channels[channelName]
         lock.unlock()
+        let channel = subscribed ?? user.channel(named: channelName)
 
         switch event {
         case "amarwave_internal:subscription_succeeded":
@@ -452,6 +536,8 @@ public class AmarWave: NSObject {
             channel?.flushQueue()
             channel?.handleEvent("subscribed", data: data)
             channel?.handleEvent("amarwave_internal:subscription_succeeded", data: data)
+        case "amarwave:cache_miss":
+            channel?.handleEvent("cache_miss", data: data)
         case "amarwave_internal:subscription_error":
             channel?.handleEvent("error", data: data)
             channel?.handleEvent("amarwave_internal:subscription_error", data: data)

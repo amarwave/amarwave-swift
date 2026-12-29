@@ -128,6 +128,7 @@ public final class AmarWaveConnection: NSObject, URLSessionWebSocketDelegate {
         urlSession?.invalidateAndCancel()
         urlSession = nil
         retryCount = 0
+        socketId = nil
         state = .disconnected
     }
 
@@ -319,6 +320,7 @@ public final class AmarWaveConnection: NSObject, URLSessionWebSocketDelegate {
             self.retryCount += 1
             print("[AmarWave] Reconnecting in \(String(format: "%.1f", delay))s (attempt \(self.retryCount))…")
             self.reconnectTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+                self?.reconnectTimer = nil // without this only the first reconnect would work
                 self?.openSocket()
             }
         }
