@@ -28,6 +28,10 @@ open class AmarWaveChannel: NSObject {
     /// Whether the server has confirmed the subscription.
     public private(set) var isSubscribed: Bool = false
 
+    /// How many connections are on this channel now. `nil` until the server tells it,
+    /// which needs "Live subscriber count" in the settings of your app.
+    public internal(set) var subscriptionCount: Int?
+
     // MARK: - Internal storage
 
     private var handlers: [String: [(Any) -> Void]] = [:]
@@ -222,6 +226,7 @@ open class AmarWaveChannel: NSObject {
 
     func setSubscribed(_ value: Bool) {
         isSubscribed = value
+        if !value { subscriptionCount = nil }
     }
 
     /// Flush any publishes queued before subscription was confirmed.

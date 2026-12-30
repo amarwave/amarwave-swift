@@ -131,6 +131,29 @@ final class AmarWaveTests: XCTestCase {
         XCTAssertNil(aw.user.id)
     }
 
+    func testLiveSubscriberCountAndWhoIsOnline() {
+        let aw = AmarWave(appKey: "test-key", configuration: AmarWaveConfiguration(wsHost: "127.0.0.1", wsPort: 9))
+        defer { aw.disconnect() }
+        var got: [String] = []
+        aw.user.watchlist
+            .onOnline { got.append("online \($0)") }
+            .onOffline { got.append("offline \($0)") }
+        aw.handleMessage(event: "amarwave_internal:watchlist_events", channelName: nil, data: ["events": [
+            ["name": "online", "user_ids": ["1", "2"]], ["name": "offline", "user_ids": ["1", "3"]],
+        ]] as [String: Any], id: nil)
+        XCTAssertEqual(got, [#"online ["1", "2"]"#, #"offline ["1", "3"]"#])
+        XCTAssertEqual(aw.user.watchlist.online, ["2"])
+        aw.user.left()
+        XCTAssertTrue(aw.user.watchlist.online.isEmpty)
+
+        var counts: [Int] = []
+        let news = aw.subscribe(to: "news").bind(event: "subscription_count") { counts.append($0 as? Int ?? -1) }
+        XCTAssertNil(news.subscriptionCount)
+        aw.handleMessage(event: "amarwave_internal:subscription_count", channelName: "news", data: ["subscription_count": 125], id: nil)
+        XCTAssertEqual(counts, [125])
+        XCTAssertEqual(news.subscriptionCount, 125)
+    }
+
     func testUserIsForgottenWhenTheConnectionIsLost() {
         let user = AmarWaveUser()
         let channel = user.signedIn(["id": "7", "name": "Ali"])

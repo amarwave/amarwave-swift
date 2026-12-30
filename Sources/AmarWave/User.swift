@@ -11,6 +11,9 @@ import Foundation
 /// ```
 public final class AmarWaveUser {
 
+    /// Who is online of the users your server put into the `watchlist`.
+    public let watchlist = AmarWaveWatchlist()
+
     /// ID of the signed-in user. `nil` before the sign-in and when disconnected.
     public var id: String? { lock.lock(); defer { lock.unlock() }; return _id }
 
@@ -89,9 +92,61 @@ public final class AmarWaveUser {
         let channel = _channel
         lock.unlock()
         channel?.setSubscribed(false)
+        watchlist.clear()
     }
 
     func fire(_ event: String, _ data: Any) {
         events.handleEvent(event, data: data)
+    }
+}
+
+/// The users that the signed-in user may watch, as `aw.user.watchlist`. Your server gives
+/// their IDs in `watchlist` when it confirms the user.
+///
+/// ```swift
+/// aw.user.watchlist.onOnline  { ids in print("online", ids) }
+/// aw.user.watchlist.onOffline { ids in print("offline", ids) }
+/// ```
+public final class AmarWaveWatchlist {
+
+    /// IDs of the watched users that are online now. Empty when disconnected.
+    public var online: Set<String> { lock.lock(); defer { lock.unlock() }; return _online }
+
+    private var _online: Set<String> = []
+    private var handlers: [String: [([String]) -> Void]] = [:]
+    private let lock = NSLock()
+
+    /// These users came online. Also called after the sign-in, for those who are.
+    @discardableResult
+    public func onOnline(_ handler: @escaping ([String]) -> Void) -> Self { bind("online", handler) }
+
+    /// These users went offline, or were not online at the sign-in.
+    @discardableResult
+    public func onOffline(_ handler: @escaping ([String]) -> Void) -> Self { bind("offline", handler) }
+
+    // MARK: - Internal
+
+    init() {}
+
+    private func bind(_ name: String, _ handler: @escaping ([String]) -> Void) -> Self {
+        lock.lock(); defer { lock.unlock() }
+        handlers[name, default: []].append(handler)
+        return self
+    }
+
+    func changed(_ events: [[String: Any]]) {
+        for event in events {
+            guard let name = event["name"] as? String, let ids = event["user_ids"] as? [String] else { continue }
+            lock.lock()
+            if name == "online" { _online.formUnion(ids) } else { _online.subtract(ids) }
+            let list = handlers[name] ?? []
+            lock.unlock()
+            list.forEach { $0(ids) }
+        }
+    }
+
+    func clear() {
+        lock.lock(); defer { lock.unlock() }
+        _online = []
     }
 }

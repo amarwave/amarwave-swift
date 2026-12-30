@@ -2,6 +2,11 @@
 
 All notable changes to the AmarWave Swift SDK will be documented in this file.
 
+## 1.5.0
+
+- New: `subscriptionCount` and the event `subscription_count` on a channel, the live number of subscribers. Turn it on in the settings of your app.
+- New: `aw.user.watchlist` tells which users are online, with `onOnline` and `onOffline`. Your server says whom a user may watch.
+
 ## 1.4.0
 
 - New: `beams.opened()` tells AmarWave that somebody opened a notification. You see the numbers in the dashboard.

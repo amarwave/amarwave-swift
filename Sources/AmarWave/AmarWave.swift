@@ -518,6 +518,10 @@ public class AmarWave: NSObject {
             }
             return
         }
+        if event == "amarwave_internal:watchlist_events" {
+            if let events = (data as? [String: Any])?["events"] as? [[String: Any]] { user.watchlist.changed(events) }
+            return
+        }
         if event == "amarwave:disconnected" {
             // The server closed the connections of this user: do not come back.
             if (data as? [String: Any])?["code"] as? Int == Self.userDisconnected { connection.disconnect() }
@@ -536,6 +540,11 @@ public class AmarWave: NSObject {
             channel?.flushQueue()
             channel?.handleEvent("subscribed", data: data)
             channel?.handleEvent("amarwave_internal:subscription_succeeded", data: data)
+        case "amarwave_internal:subscription_count":
+            if let count = (data as? [String: Any])?["subscription_count"] as? Int {
+                channel?.subscriptionCount = count
+                channel?.handleEvent("subscription_count", data: count)
+            }
         case "amarwave:cache_miss":
             channel?.handleEvent("cache_miss", data: data)
         case "amarwave_internal:subscription_error":
