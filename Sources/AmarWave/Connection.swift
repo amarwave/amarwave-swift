@@ -1,4 +1,5 @@
 import Foundation
+import Network
 
 // MARK: - AmarWaveConnection
 
@@ -21,17 +22,10 @@ public final class AmarWaveConnection: NSObject, URLSessionWebSocketDelegate {
     // MARK: - Public State
 
     /// Current lifecycle state of the connection.
-    public private(set) var state: ConnectionState = .initialized {
-        didSet {
-            guard state != oldValue else { return }
-            onStateChange?(state)
-            fireHandlers(event: state.rawValue, data: state.rawValue)
-            fireHandlers(event: "state_change", data: ["previous": oldValue.rawValue, "current": state.rawValue])
-        }
-    }
+    public var state: ConnectionState { lock.lock(); defer { lock.unlock() }; return _state }
 
     /// The socket ID assigned by the server after a successful connection.
-    public private(set) var socketId: String?
+    public var socketId: String? { lock.lock(); defer { lock.unlock() }; return _socketId }
 
     // MARK: - Internal Callbacks (used by AmarWave)
 
@@ -48,14 +42,23 @@ public final class AmarWaveConnection: NSObject, URLSessionWebSocketDelegate {
     private var webSocketTask: URLSessionWebSocketTask?
     private var urlSession: URLSession?
 
-    private var pingTimer: Timer?
-    private var pongTimer: Timer?
-    private var reconnectTimer: Timer?
+    private var connectTimer: DispatchWorkItem?
+    private var pingTimer: DispatchWorkItem?
+    private var pongTimer: DispatchWorkItem?
+    private var reconnectTimer: DispatchWorkItem?
 
+    private var _state: ConnectionState = .initialized
+    private var _socketId: String?
     private var retryCount: Int = 0
-    private var isDisconnectedIntentionally: Bool = false
+    /// `connect()` was called, and nobody disconnected since.
+    private var wanted: Bool = false
+
+    private var pathMonitor: NWPathMonitor?
+    private var lastPath: (online: Bool, interface: String?)?
+    private var appObservers: [NSObjectProtocol] = []
 
     private var eventHandlers: [String: [(Any) -> Void]] = [:]
+    /// Guards everything above. Never held while a handler runs.
     private let lock = NSLock()
 
     // MARK: - Init
@@ -96,7 +99,10 @@ public final class AmarWaveConnection: NSObject, URLSessionWebSocketDelegate {
 
     /// Send a JSON-serialisable dictionary over the WebSocket.
     public func send(_ message: [String: Any]) {
-        guard let task = webSocketTask, state == .connected else { return }
+        lock.lock()
+        let current = _state == .connected ? webSocketTask : nil
+        lock.unlock()
+        guard let task = current else { return }
         do {
             let data = try JSONSerialization.data(withJSONObject: message)
             let string = String(decoding: data, as: UTF8.self)
@@ -114,64 +120,122 @@ public final class AmarWaveConnection: NSObject, URLSessionWebSocketDelegate {
     // MARK: - Internal
 
     func connect() {
-        guard state == .initialized || state == .disconnected || state == .failed else { return }
-        isDisconnectedIntentionally = false
+        lock.lock()
+        guard _state != .connecting, _state != .connected else { lock.unlock(); return }
+        wanted = true
+        retryCount = 0
+        reconnectTimer?.cancel()
+        lock.unlock()
+        startWatching()
         openSocket()
     }
 
     func disconnect() {
-        isDisconnectedIntentionally = true
-        stopReconnectTimer()
-        stopPing()
-        webSocketTask?.cancel(with: .goingAway, reason: nil)
-        webSocketTask = nil
-        urlSession?.invalidateAndCancel()
-        urlSession = nil
-        retryCount = 0
-        socketId = nil
-        state = .disconnected
+        stopWatching()
+        change(to: .disconnected) {
+            wanted = false
+            retryCount = 0
+            webSocketTask?.cancel(with: .goingAway, reason: nil)
+            forgetSocket()
+            return true
+        }
+    }
+
+    /// See now whether the connection still works, and connect again if not.
+    func check() {
+        lock.lock()
+        let idle = wanted && webSocketTask == nil
+        if idle {
+            retryCount = 0
+            reconnectTimer?.cancel()
+        }
+        lock.unlock()
+        if idle { openSocket() } else { sendPing() }
     }
 
     // MARK: - Socket lifecycle
 
     private func openSocket() {
-        state = .connecting
-
         let scheme = config.useTLS ? "wss" : "ws"
         let port   = config.useTLS ? config.wssPort : config.wsPort
         let defaultPort = config.useTLS ? 443 : 80
         let portSuffix  = port == defaultPort ? "" : ":\(port)"
         guard let url = URL(string: "\(scheme)://\(config.wsHost)\(portSuffix)\(config.wsPath)?app_key=\(appKey)&members=1") else {
             print("[AmarWave] Invalid WebSocket URL.")
-            state = .failed
+            change(to: .failed) { true }
             return
         }
 
-        let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
-        urlSession = session
-        webSocketTask = session.webSocketTask(with: url)
-        webSocketTask?.resume()
-        receiveNext()
+        var opened: URLSessionWebSocketTask?
+        change(to: .connecting) {
+            guard wanted, webSocketTask == nil else { return false } // another thread was faster
+            let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+            let task = session.webSocketTask(with: url)
+            urlSession = session
+            webSocketTask = task
+            opened = task
+            connectTimer = after(config.connectTimeout) { connection in
+                guard connection.isCurrent(task) else { return }
+                print("[AmarWave] Connecting took too long.")
+                connection.fireHandlers(event: "error", data: URLError(.timedOut))
+                connection.closed(task)
+            }
+            return true
+        }
+        guard let task = opened else { return }
+        task.resume()
+        receiveNext(task)
     }
 
-    private func receiveNext() {
-        webSocketTask?.receive { [weak self] result in
-            guard let self else { return }
+    private func receiveNext(_ task: URLSessionWebSocketTask) {
+        task.receive { [weak self] result in
+            // A socket that was given up can still report something later.
+            guard let self, self.isCurrent(task) else { return }
             switch result {
             case .failure(let error):
-                if !self.isDisconnectedIntentionally {
-                    print("[AmarWave] Receive error: \(error.localizedDescription)")
-                    self.handleDisconnect()
-                }
+                print("[AmarWave] Receive error: \(error.localizedDescription)")
+                self.closed(task)
             case .success(let message):
+                self.stopPongTimer() // any message shows that the connection works
+                self.resetPingTimer()
                 switch message {
-                case .string(let text):    self.parseMessage(text)
-                case .data(let data):      self.parseMessage(String(decoding: data, as: UTF8.self))
+                case .string(let text):    self.parseMessage(text, task)
+                case .data(let data):      self.parseMessage(String(decoding: data, as: UTF8.self), task)
                 @unknown default:          break
                 }
-                self.receiveNext() // recursive — keep reading
+                self.receiveNext(task) // recursive — keep reading
             }
         }
+    }
+
+    private func isCurrent(_ task: URLSessionWebSocketTask) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return task === webSocketTask
+    }
+
+    /// Changes the state and tells it, when `update` agrees. `update` runs under the lock.
+    @discardableResult
+    private func change(to new: ConnectionState, _ update: () -> Bool) -> Bool {
+        lock.lock()
+        guard update() else { lock.unlock(); return false }
+        let old = _state
+        _state = new
+        lock.unlock()
+        if new != old {
+            onStateChange?(new)
+            fireHandlers(event: new.rawValue, data: new.rawValue)
+            fireHandlers(event: "state_change", data: ["previous": old.rawValue, "current": new.rawValue])
+        }
+        return true
+    }
+
+    /// Runs `action` later on the main thread.
+    private func after(_ seconds: TimeInterval, _ action: @escaping (AmarWaveConnection) -> Void) -> DispatchWorkItem {
+        let item = DispatchWorkItem { [weak self] in
+            if let self { action(self) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: item)
+        return item
     }
 
     // MARK: - URLSessionWebSocketDelegate
@@ -190,14 +254,12 @@ public final class AmarWaveConnection: NSObject, URLSessionWebSocketDelegate {
         didCloseWith closeCode: URLSessionWebSocketTask.CloseCode,
         reason: Data?
     ) {
-        guard !isDisconnectedIntentionally else { return }
-        handleDisconnect()
+        closed(webSocketTask, code: closeCode.rawValue)
     }
 
     // MARK: - Message parsing
 
-    private func parseMessage(_ text: String) {
-        resetPingTimer()   // any received frame resets the inactivity clock
+    private func parseMessage(_ text: String, _ task: URLSessionWebSocketTask) {
         guard let data = text.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let event = json["event"] as? String else { return }
@@ -219,18 +281,21 @@ public final class AmarWaveConnection: NSObject, URLSessionWebSocketDelegate {
         case "amarwave:connection_established":
             if let dict = parsedData as? [String: Any],
                let socketId = dict["socket_id"] as? String {
-                self.socketId = socketId
-                retryCount = 0
-                state = .connected
-                startPing()
-                onReconnected?()   // always resubscribe — covers initial connect and reconnect
+                let connected = change(to: .connected) {
+                    guard task === webSocketTask else { return false }
+                    _socketId = socketId
+                    retryCount = 0
+                    connectTimer?.cancel()
+                    return true
+                }
+                if connected { onReconnected?() }   // always resubscribe — covers initial connect and reconnect
             }
 
         case "amarwave:ping":
             send(["event": "amarwave:pong", "data": [:]])
 
         case "amarwave:pong":
-            stopPongTimer()
+            break
 
         case "amarwave:error":
             fireHandlers(event: "error", data: parsedData)
@@ -242,95 +307,107 @@ public final class AmarWaveConnection: NSObject, URLSessionWebSocketDelegate {
 
     // MARK: - Ping / Pong
 
-    private func startPing() {
-        resetPingTimer()
-    }
-
-    /// Restart the one-shot inactivity timer. Called on every received message
-    /// and on initial connect so the timer measures true inactivity, not elapsed time.
+    /// Restart the one-shot inactivity timer. Called on every received message,
+    /// so the timer measures true inactivity, not elapsed time.
     private func resetPingTimer() {
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.pingTimer?.invalidate()
-            self.pingTimer = Timer.scheduledTimer(
-                withTimeInterval: self.config.activityTimeout,
-                repeats: false   // one-shot — restarted by the next incoming message
-            ) { [weak self] _ in self?.sendPing() }
-        }
-    }
-
-    private func stopPing() {
-        DispatchQueue.main.async { [weak self] in
-            self?.pingTimer?.invalidate()
-            self?.pingTimer = nil
-            self?.stopPongTimer()
-        }
+        lock.lock(); defer { lock.unlock() }
+        pingTimer?.cancel()
+        pingTimer = webSocketTask == nil ? nil : after(config.activityTimeout) { $0.sendPing() }
     }
 
     private func sendPing() {
+        lock.lock()
+        guard let task = webSocketTask, _state == .connected, pongTimer == nil else { lock.unlock(); return }
+        pongTimer = after(config.pongTimeout) { connection in
+            guard connection.isCurrent(task) else { return }
+            print("[AmarWave] Pong timeout — reconnecting.")
+            connection.closed(task)
+        }
+        lock.unlock()
         let statsData: [String: Any] = config.disableStats ? ["stats": false] : [:]
         send(["event": "amarwave:ping", "data": statsData])
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.pongTimer = Timer.scheduledTimer(
-                withTimeInterval: self.config.pongTimeout,
-                repeats: false
-            ) { [weak self] _ in
-                print("[AmarWave] Pong timeout — reconnecting.")
-                self?.handleDisconnect()
-            }
-        }
     }
 
     private func stopPongTimer() {
-        DispatchQueue.main.async { [weak self] in
-            self?.pongTimer?.invalidate()
-            self?.pongTimer = nil
-        }
+        lock.lock(); defer { lock.unlock() }
+        pongTimer?.cancel()
+        pongTimer = nil
     }
 
     // MARK: - Reconnect
 
-    private func handleDisconnect() {
-        stopPing()
+    /// The connection of `task` ended. Does nothing when that is already known.
+    private func closed(_ task: URLSessionWebSocketTask, code: Int = 0) {
+        var gaveUp = false
+        change(to: .disconnected) {
+            guard task === webSocketTask else { return false }
+            forgetSocket()
+            if code == AmarWave.userDisconnected { wanted = false }
+            guard wanted else { return true }
+            if config.maxRetries > 0 && retryCount >= config.maxRetries {
+                gaveUp = true
+            } else {
+                let delay = config.delay(retryCount)
+                retryCount += 1
+                print("[AmarWave] Reconnecting in \(String(format: "%.1f", delay))s (attempt \(retryCount))…")
+                reconnectTimer = after(delay) { $0.openSocket() }
+            }
+            return true
+        }
+        // Not when a listener called connect() or disconnect() meanwhile.
+        if gaveUp { change(to: .failed) { wanted && webSocketTask == nil } }
+    }
+
+    /// Under the lock. Does not wait for the other side, which a dead connection never answers.
+    private func forgetSocket() {
+        [connectTimer, pingTimer, pongTimer, reconnectTimer].forEach { $0?.cancel() }
+        pongTimer = nil
         webSocketTask?.cancel()
         webSocketTask = nil
         urlSession?.invalidateAndCancel()
         urlSession = nil
-        socketId = nil
-        state = .disconnected
-
-        let maxRetries = config.maxRetries
-        if maxRetries > 0 && retryCount >= maxRetries {
-            state = .failed
-            return
-        }
-        scheduleReconnect()
+        _socketId = nil
     }
 
-    private func scheduleReconnect() {
-        let delay = min(
-            config.reconnectDelay * pow(2.0, Double(retryCount)),
-            config.maxReconnectDelay
-        )
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            // Guard against double-call (receiveNext failure + didCloseWith firing for same close)
-            guard self.reconnectTimer == nil else { return }
-            self.retryCount += 1
-            print("[AmarWave] Reconnecting in \(String(format: "%.1f", delay))s (attempt \(self.retryCount))…")
-            self.reconnectTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
-                self?.reconnectTimer = nil // without this only the first reconnect would work
-                self?.openSocket()
+    // MARK: - Network and app
+
+    /// Notices that the network changed or that the app was opened again.
+    private func startWatching() {
+        lock.lock(); defer { lock.unlock() }
+        guard pathMonitor == nil else { return }
+
+        let monitor = NWPathMonitor()
+        lastPath = nil
+        monitor.pathUpdateHandler = { [weak self] path in
+            self?.networkChanged(online: path.status == .satisfied, interface: path.availableInterfaces.first?.name)
+        }
+        monitor.start(queue: .main)
+        pathMonitor = monitor
+
+        // By name, because UIKit and AppKit are not on every platform.
+        appObservers = ["UIApplicationWillEnterForegroundNotification", "NSApplicationDidBecomeActiveNotification"].map {
+            NotificationCenter.default.addObserver(forName: Notification.Name($0), object: nil, queue: nil) { [weak self] _ in
+                self?.check()
             }
         }
     }
 
-    private func stopReconnectTimer() {
-        DispatchQueue.main.async { [weak self] in
-            self?.reconnectTimer?.invalidate()
-            self?.reconnectTimer = nil
-        }
+    private func stopWatching() {
+        lock.lock(); defer { lock.unlock() }
+        pathMonitor?.cancel()
+        pathMonitor = nil
+        appObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        appObservers = []
+    }
+
+    func networkChanged(online: Bool, interface: String?) {
+        lock.lock()
+        let last = lastPath
+        lastPath = (online, interface)
+        lock.unlock()
+        // The first report only tells how it is now.
+        guard let last, online, !last.online || last.interface != interface else { return }
+        check()
     }
 
     // MARK: - Event firing

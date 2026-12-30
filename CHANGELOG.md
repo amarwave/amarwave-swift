@@ -2,6 +2,16 @@
 
 All notable changes to the AmarWave Swift SDK will be documented in this file.
 
+## 1.6.0
+
+- The client never gives up. Before, it stopped after 6 failed tries and stayed offline. `maxRetries` still sets a limit; its default is now 0, no limit.
+- It comes back at once when the app is opened again and when the network returns or changes. `aw.checkConnection()` does the same by hand.
+- A dead connection is noticed after about 40 seconds. Before, it took up to 150 seconds. The defaults are now `activityTimeout: 25` and `pongTimeout: 15`.
+- New: `connectTimeout`, 20 seconds. Connecting, or asking your auth endpoint, no longer waits forever on a bad network.
+- The login of a private channel and the user sign-in are tried again when your server cannot be reached or answers 5xx, 408 or 429. A refusal, such as 403, is final.
+- The wait between tries is partly random, so that not everybody comes back at the same moment.
+- New: a channel gets the event `error` when its login fails.
+
 ## 1.5.0
 
 - New: `subscriptionCount` and the event `subscription_count` on a channel, the live number of subscribers. Turn it on in the settings of your app.

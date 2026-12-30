@@ -34,7 +34,7 @@ Or add to `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/amarwave/amarwave-swift", from: "1.5.0"),
+    .package(url: "https://github.com/amarwave/amarwave-swift", from: "1.6.0"),
 ],
 targets: [
     .target(name: "YourApp", dependencies: ["AmarWave"]),
@@ -75,11 +75,12 @@ let config = AmarWaveConfiguration(
     authHeaders: [
         "Authorization": "Bearer \(token)"
     ],
-    activityTimeout: 120,       // seconds before sending ping
+    activityTimeout: 25,        // seconds before sending ping
     reconnectDelay: 1,          // base delay for reconnect (exponential backoff)
     maxReconnectDelay: 30,
-    maxRetries: 6,              // 0 = infinite
-    pongTimeout: 30
+    maxRetries: 0,              // never give up (default)
+    pongTimeout: 15,
+    connectTimeout: 20          // for connecting, and for one request to your auth endpoint
 )
 
 let aw = AmarWave(appKey: "your-key", configuration: config)
@@ -164,7 +165,7 @@ aw.connection.bind(event: "disconnected") { _ in
 }
 
 aw.connection.bind(event: "failed") { _ in
-    print("❌ Max retries reached")
+    print("❌ Gave up") // only with maxRetries
 }
 
 aw.connection.bind(event: "state_change") { data in
@@ -176,6 +177,18 @@ aw.connection.bind(event: "state_change") { data in
 // Read state directly
 print(aw.connection.state)  // .initialized / .connecting / .connected / .disconnected / .failed
 ```
+
+---
+
+## Bad network
+
+After a lost connection the package connects again by itself and never gives up. The wait grows from 1 to 30 seconds and is partly random. Then it subscribes again, signs the user in again and gets the events it missed. A dead connection is noticed after about 40 seconds.
+
+It comes back at once when the app is opened again and when the network returns or changes, for example from Wi-Fi to mobile data. `aw.checkConnection()` does the same by hand.
+
+A phone may stop the connection of an app in the background. No package can prevent that. The app gets what it missed when it is opened again; use [Beams](#beams-push-notifications) for messages that must arrive while it is closed.
+
+A channel or `aw.user` gets `error` when your auth endpoint cannot be reached; the package asks again. Only a refusal, such as 403, is final.
 
 ---
 
