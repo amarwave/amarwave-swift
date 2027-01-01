@@ -9,7 +9,7 @@ trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
 sleep 2
 UDID=$(xcrun simctl list devices available -j | node -p "Object.entries(JSON.parse(require('fs').readFileSync(0)).devices).filter(([k]) => k.includes('iOS-18')).flatMap(([, d]) => d).filter((d) => d.name.startsWith('iPhone')).at(-1).udid")
 xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" > /dev/null
-for _ in $(seq 6); do [ "$(sysctl -n vm.loadavg | awk '{print int($2)}')" -lt 6 ] && break; sleep 10; done # a new simulator is busy with itself
+for _ in $(seq 30); do [ "$(sysctl -n vm.loadavg | awk '{print int($2)}')" -lt 10 ] && break; sleep 10; done # a new simulator is busy with itself, and its sound service then stops the app
 echo "calm after $SECONDS s, load $(sysctl -n vm.loadavg)"
 lk room join --url ws://localhost:7880 --api-key devkey --api-secret secret --identity sara --publish-demo test > sara.log 2>&1 &
 id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' CallTest.app/Info.plist)
