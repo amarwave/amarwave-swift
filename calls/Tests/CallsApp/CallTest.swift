@@ -1,15 +1,9 @@
 // The app of the test in the simulator. It tells server.mjs what happens.
-#if DEBUG
 @testable import AmarWaveCalls
-#else
-import AmarWaveCalls
-#endif
-import AmarWave
 import AVFoundation
 import LiveKit
 import SwiftUI
 
-#if DEBUG
 let server = "http://localhost:4500"
 
 @discardableResult func ask(_ path: String, _ body: [String: Any] = [:]) async -> [String: Any] {
@@ -171,22 +165,6 @@ struct Screen: View {
         }
     }
 }
-#else
-/// As an app uses it, without anything internal.
-struct Screen: View {
-    @StateObject private var calls = AmarWaveCalls(AmarWave(appKey: "YOUR_APP_KEY"), authEndpoint: URL(string: "https://example.com/call/auth")!)
-
-    var body: some View {
-        if let call = calls.current {
-            CallView(call: call)
-            CallVideo(call: call, userId: call.me, fit: .contain)
-            Button("Hang up") { Task { try await call.hangUp() } }
-        } else {
-            Button("Call") { Task { _ = try await calls.start(["karim"], video: true) } }
-        }
-    }
-}
-#endif
 
 @main struct CallTest: App {
     var body: some Scene { WindowGroup { Screen() } }

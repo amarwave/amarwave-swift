@@ -1,8 +1,12 @@
 #!/bin/bash
-# Builds the test app: app.sh simulator or app.sh iphone.
+# Builds the test app for the simulator: app.sh simulator, or the app of the README for an iPhone: app.sh iphone.
 set -eo pipefail
 cd "$(dirname "$0")"; out=${RUNNER_TEMP:-/tmp}
 HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet xcodegen
+if [ "$1" = iphone ]; then
+  awk '/^```swift/ { on = 1; next } /^```/ { if (on) exit } on' ../../README.md > CallTest.swift
+  echo 'let token = ""' >> CallTest.swift
+fi
 xcodegen --quiet
 build() {
   xcodebuild -project CallTest.xcodeproj -scheme CallTest -configuration "$1" -destination "$2" -derivedDataPath "$out/build" \

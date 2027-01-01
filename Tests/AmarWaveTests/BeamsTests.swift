@@ -1,5 +1,5 @@
 import XCTest
-@testable import AmarWave
+@_spi(Calls) @testable import AmarWave
 
 /// A small copy of the server. Nothing leaves this computer.
 private final class FakeServer: URLProtocol {
