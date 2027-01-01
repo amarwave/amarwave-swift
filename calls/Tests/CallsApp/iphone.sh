@@ -3,7 +3,8 @@
 set -eo pipefail
 here=$(cd "$(dirname "$0")" && pwd); cd "${RUNNER_TEMP:-/tmp}"
 HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet livekit livekit-cli
-livekit-server --dev > media.log 2>&1 &
+[ "$NET" = tcp ] && only=(--config-body 'rtc: {force_tcp: true, tcp_port: 7881}') # as in a network without UDP
+livekit-server --dev ${only[@]+"${only[@]}"} > media.log 2>&1 &
 node "$here/server.mjs" > server.log 2>&1 &
 trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
 sleep 2

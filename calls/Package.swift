@@ -10,7 +10,7 @@ let package = Package(
     dependencies: [
         // Until the next version of the main package is out.
         .package(name: "amarwave-swift", path: ".."),
-        .package(url: "https://github.com/livekit/client-sdk-swift.git", from: "2.21.0"),
+        .package(url: "https://github.com/livekit/client-sdk-swift.git", .upToNextMinor(from: "2.17.0")),
     ],
     targets: [
         .target(name: "AmarWaveRinging"),
