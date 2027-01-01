@@ -37,6 +37,10 @@ import LiveKit
     /// Is it on now?
     func showsCamera(_ user: String) -> Bool
     func picture(_ user: String) -> VideoTrack?
+    /// `box` on the screen shows `user` in this size in pixels, or with zero no more.
+    func size(_ user: String, box: UUID, _ size: CGSize)
+    /// Are the pictures of the others needed?
+    func watch(_ on: Bool)
     /// Everything off.
     func close()
 }
@@ -50,11 +54,16 @@ import LiveKit
     private var byPhone = false
     private var loud = false
     private var forced = false
+    private var boxes: [UUID: (user: String, size: CGSize)] = [:]
+    private var watching = true
+    private var fitting: Task<Void, Never>?
 
     init() {
+        // Not adaptiveStream: it pauses WebRTC while pictures still arrive, and then a picture
+        // sometimes stays empty for the rest of the call. size() and watch() do the same work.
         // AmarWaveCall turns off the camera in the background.
         room = Room(delegate: listener, roomOptions: RoomOptions(
-            adaptiveStream: true, dynacast: true, suspendLocalVideoTracksInBackground: false, singlePeerConnection: false
+            adaptiveStream: false, dynacast: true, suspendLocalVideoTracksInBackground: false, singlePeerConnection: false
         ))
     }
 
@@ -70,8 +79,13 @@ import LiveKit
     }
 
     func connect(_ pass: CallPass, news: MediaNews) async throws {
-        listener.tell = { event in
-            DispatchQueue.main.async { MainActor.assumeIsolated { event(news) } }
+        listener.tell = { [weak self] event in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    event(news)
+                    self?.fit()
+                }
+            }
         }
         try await room.connect(url: pass.url, token: pass.token)
     }
@@ -137,6 +151,44 @@ import LiveKit
     func hasCamera(_ user: String) -> Bool { find(user, .camera) != nil }
     func showsCamera(_ user: String) -> Bool { find(user, .camera).map { !$0.isMuted } ?? false }
     func picture(_ user: String) -> VideoTrack? { showsCamera(user) ? find(user, .camera)?.track as? VideoTrack : nil }
+
+    func size(_ user: String, box: UUID, _ size: CGSize) {
+        boxes[box] = size.width > 0 && size.height > 0 ? (user: user, size: size) : nil
+        fit()
+    }
+
+    func watch(_ on: Bool) {
+        watching = on
+        fit()
+    }
+
+    /// The media server sends only the pictures that are needed, and no bigger than on the
+    /// screen. One change after another.
+    private func fit() {
+        let before = fitting
+        fitting = Task { [weak self] in
+            await before?.value
+            await self?.fitNow()
+        }
+    }
+
+    private func fitNow() async {
+        for (id, person) in room.remoteParticipants where !closed {
+            let camera = person.trackPublications.values.first { $0.source == .camera }
+            guard let camera = camera as? RemoteTrackPublication else { continue }
+            let sizes = boxes.values.filter { $0.user == id.stringValue }.map(\.size)
+            let size = sizes.max { $0.width * $0.height < $1.width * $1.height } ?? CGSize(width: 1, height: 1)
+            do {
+                // LiveKit sends only what has changed.
+                try await camera.set(subscribed: watching)
+                guard watching, camera.isSubscribed else { continue }
+                try await camera.set(preferredDimensions: Dimensions(width: Int32(size.width.rounded(.up)),
+                                                                     height: Int32(size.height.rounded(.up))))
+            } catch {
+                warn("picture: \(error.localizedDescription)")
+            }
+        }
+    }
 
     func close() {
         guard !closed else { return }

@@ -25,7 +25,10 @@ import SwiftUI
 
     public var body: some View {
         if let track = call.picture(userId) {
-            Picture(track: track, fit: fit, mirror: userId == call.me && call.frontCamera).id(ObjectIdentifier(track))
+            Picture(track: track, fit: fit, mirror: userId == call.me && call.frontCamera) { [weak call, userId] box, size in
+                call?.size(userId, box: box, size)
+            }
+            .id(ObjectIdentifier(track))
         } else {
             Color.clear
         }
@@ -36,13 +39,18 @@ import SwiftUI
     let track: VideoTrack
     let fit: CallVideo.Fit
     let mirror: Bool
+    /// Tells the call how big the picture is.
+    let tell: (UUID, CGSize) -> Void
+    @State private var id = UUID()
+    @Environment(\.displayScale) private var scale
     /// Knows the size of the picture.
     @StateObject private var size: TrackDelegateObserver
 
-    init(track: VideoTrack, fit: CallVideo.Fit, mirror: Bool) {
+    init(track: VideoTrack, fit: CallVideo.Fit, mirror: Bool, tell: @escaping (UUID, CGSize) -> Void) {
         self.track = track
         self.fit = fit
         self.mirror = mirror
+        self.tell = tell
         _size = StateObject(wrappedValue: TrackDelegateObserver(track: track))
     }
 
@@ -56,8 +64,13 @@ import SwiftUI
     var body: some View {
         GeometryReader { box in
             SwiftUIVideoView(track, layoutMode: covers(box.size) ? .fill : .fit, mirrorMode: mirror ? .mirror : .off)
+                .onAppear { told(box.size) }
+                .onChange(of: box.size) { told($0) }
+                .onDisappear { told(.zero) }
         }
     }
+
+    private func told(_ size: CGSize) { tell(id, CGSize(width: size.width * scale, height: size.height * scale)) }
 }
 
 /// Shows everybody in a call: one other person big with your own picture in the corner, or a

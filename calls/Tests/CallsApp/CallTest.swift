@@ -110,6 +110,11 @@ final class Counter: NSObject, VideoRenderer, @unchecked Sendable {
         await note("loudspeaker \(call.speaker)")
         await note("look") // the runner takes a picture
         await wait(8)
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        await wait(3)
+        await note("in the background: \(call.picture("sara") == nil ? "no picture" : "a picture"), \(call.state.rawValue)")
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        await pictures(call)
         try await call.hangUp()
 
         await note("2. sara calls")

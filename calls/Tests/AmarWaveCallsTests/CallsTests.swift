@@ -252,6 +252,7 @@ import XCTest
         x.device.seen(true)
         _ = call.picture("ali")
         XCTAssertEqual(room.asked, ["ali"], "no picture in the background")
+        XCTAssertEqual(room.watched, [false])
         XCTAssertEqual(room.cameras, [true], "not at once")
         await x.wait(2)
         XCTAssertEqual(room.cameras, [true, false])

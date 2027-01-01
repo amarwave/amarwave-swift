@@ -334,6 +334,7 @@ private let why: TimeInterval = 3
         self.room = room
         stopWatch = calls.device.watch { [weak self] in self?.seen($0) }
         if background, !calls.device.isHidden { background = false } // opened before somebody listened
+        if background { room.watch(false) }
         room.soundBy(phone: byPhone)
         sound(video)
         Task {
@@ -388,11 +389,13 @@ private let why: TimeInterval = 3
 
     /// The picture of a user for `CallVideo`, or nil. Nobody sees it in the background.
     func picture(_ userId: String) -> VideoTrack? { background ? nil : room?.picture(userId) }
+    func size(_ userId: String, box: UUID, _ size: CGSize) { room?.size(userId, box: box, size) }
 
     /// iOS allows no camera in the background, and others should not see a frozen picture.
     private func seen(_ inBackground: Bool) {
         guard inBackground != background else { return }
         background = inBackground
+        room?.watch(!inBackground)
         restCamera()
     }
 

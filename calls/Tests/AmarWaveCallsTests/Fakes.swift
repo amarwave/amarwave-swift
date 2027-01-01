@@ -17,7 +17,7 @@ struct Broken: Error {}
     var cameras: [Bool] = [], microphones: [Bool] = [], fronts: [Bool] = [], speakers: [[Bool]] = []
     var byPhone: [Bool] = []
     var mutedUsers: [String: Bool] = [:]
-    var asked: [String] = []
+    var asked: [String] = [], watched: [Bool] = []
     var closed = false
 
     init(_ world: World) { self.world = world }
@@ -54,6 +54,8 @@ struct Broken: Error {}
     func hasCamera(_ user: String) -> Bool { user == "ali" && !cameras.isEmpty }
     func showsCamera(_ user: String) -> Bool { hasCamera(user) && cameras.last! }
     func picture(_ user: String) -> VideoTrack? { asked.append(user); return nil }
+    func size(_: String, box _: UUID, _: CGSize) {}
+    func watch(_ on: Bool) { watched.append(on) }
     func close() { closed = true }
 }
 
