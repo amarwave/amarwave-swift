@@ -222,6 +222,8 @@ public class AmarWave: NSObject {
     private let appKey: String
     private let config: AmarWaveConfiguration
     private var channels: [String: AmarWaveChannel] = [:]
+    private var allBeams: [Beams] = []
+    private var callToken: String?
     private let lock = NSLock()
 
     // MARK: - Init
@@ -373,7 +375,7 @@ public class AmarWave: NSObject {
         data: [String: Any] = [:],
         completion: ((Bool) -> Void)? = nil
     ) -> URLSessionDataTask? {
-        guard let url = URL(string: apiOrigin + config.apiPath) else {
+        guard let url = URL(string: apiUrl + config.apiPath) else {
             completion?(false); return nil
         }
 
@@ -418,17 +420,33 @@ public class AmarWave: NSObject {
         authHeaders: [String: String] = [:],
         defaults: UserDefaults = .standard
     ) -> Beams {
-        Beams(apiOrigin: apiOrigin, appKey: appKey, authEndpoint: authEndpoint, authHeaders: authHeaders, defaults: defaults)
+        let beams = Beams(apiOrigin: apiUrl, appKey: appKey, authEndpoint: authEndpoint, authHeaders: authHeaders, defaults: defaults)
+        lock.lock()
+        allBeams.append(beams)
+        let token = callToken
+        lock.unlock()
+        if let token { Task { await beams.setCallToken(token) } }
+        return beams
     }
 
-    // MARK: - Internal
+    /// The address of this iPhone for calls. AmarWaveCalls gives it, and Beams sends it.
+    @_spi(Calls) public func setCallToken(_ token: String) {
+        lock.lock()
+        callToken = token
+        let all = allBeams
+        lock.unlock()
+        for beams in all { Task { await beams.setCallToken(token) } }
+    }
 
-    private var apiOrigin: String {
+    /// The address of the AmarWave API that this client uses.
+    public var apiUrl: String {
         // Port 443 implies HTTPS regardless of useTLS (cloud cluster resolves apiPort to 443)
         let useTLSForApi = config.useTLS || config.apiPort == 443
         let portSuffix   = config.apiPort == (useTLSForApi ? 443 : 80) ? "" : ":\(config.apiPort)"
         return "\(useTLSForApi ? "https" : "http")://\(config.resolvedApiHost)\(portSuffix)"
     }
+
+    // MARK: - Internal
 
     private func sendSubscribe(channel: AmarWaveChannel) {
         guard connection.state == .connected else { return }

@@ -32,6 +32,8 @@ public actor Beams {
         var deviceId: String
         var token: String
         var fcmToken: String
+        /// The address of an iPhone for calls.
+        var voipToken: String?
         var userId: String?
         var interests: [String]
         var savedAt: Date
@@ -39,6 +41,8 @@ public actor Beams {
 
     /// Known devices tell the server once a day that they still exist.
     private static let refresh: TimeInterval = 24 * 60 * 60
+    /// So long Apple may take to give the address for calls.
+    private static let callTokenWait: TimeInterval = 20
 
     private let apiOrigin: String
     private let appKey: String
@@ -47,6 +51,7 @@ public actor Beams {
     private let defaults: UserDefaults
     private let session: URLSession
     private var last: Task<Void, Never>?
+    private var voip: String?
 
     private var storageKey: String { "amarwave-beams:\(appKey)" }
 
@@ -66,12 +71,17 @@ public actor Beams {
     }
 
     /// Save this device. Call it each time the app starts, and when Firebase gives a new token.
+    ///
+    /// An iPhone that only rings for calls needs no Firebase: pass `nil`, after
+    /// `AmarWaveCalls()`. With both, this device gets notifications and calls.
     @discardableResult
-    public func start(fcmToken: String) async throws -> BeamsState {
+    public func start(fcmToken: String?) async throws -> BeamsState {
         try await run {
+            if (fcmToken ?? "").isEmpty { try await self.waitForCallToken() }
             let saved = await self.load()
-            if saved == nil || saved?.fcmToken != fcmToken || Date().timeIntervalSince(saved!.savedAt) >= Beams.refresh {
-                _ = try await self.save(saved, fcmToken: fcmToken)
+            let isNew = await self.isNewCallToken(saved)
+            if saved == nil || saved?.fcmToken != fcmToken ?? "" || isNew || Date().timeIntervalSince(saved!.savedAt) >= Beams.refresh {
+                _ = try await self.save(saved, fcmToken: fcmToken ?? "")
             }
         }
         return try stateOrThrow()
@@ -139,6 +149,31 @@ public actor Beams {
 
     // MARK: - Internal
 
+    /// A new address is also sent without another `start`.
+    func setCallToken(_ token: String) async {
+        voip = token
+        do {
+            try await run {
+                let saved = await self.load()
+                if let saved, await self.isNewCallToken(saved) { _ = try await self.save(saved, fcmToken: saved.fcmToken) }
+            }
+        } catch {
+            print("[AmarWave] This iPhone does not ring while the app is closed: \(error.localizedDescription)")
+        }
+    }
+
+    private func isNewCallToken(_ saved: Saved?) -> Bool { voip != nil && voip != saved?.voipToken }
+
+    private func waitForCallToken() async throws {
+        let end = Date().addingTimeInterval(Beams.callTokenWait)
+        while voip == nil {
+            guard Date() < end else {
+                throw BeamsError("This iPhone got no address for calls. Create AmarWaveCalls first, and see the guide.")
+            }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+    }
+
     private func sendReport(_ report: String) async {
         // Offline: a report is not worth an error.
         _ = try? await post("/reports", ["report": report, "event": "opened"])
@@ -156,12 +191,15 @@ public actor Beams {
     }
 
     private func save(_ saved: Saved?, fcmToken: String) async throws -> Saved {
-        var body: [String: Any] = ["fcm_token": fcmToken, "platform": "ios"]
+        var body: [String: Any] = ["platform": "ios"]
+        if !fcmToken.isEmpty { body["fcm_token"] = fcmToken }
+        let voipToken = voip ?? saved?.voipToken
+        body["voip_token"] = voipToken
         if let saved {
             body["device_id"] = saved.deviceId
             body["token"]     = saved.token
         }
-        return try store(try await post("/devices", body), token: saved?.token ?? "", fcmToken: fcmToken)
+        return try store(try await post("/devices", body), token: saved?.token ?? "", fcmToken: fcmToken, voipToken: voipToken)
     }
 
     /// Change the device. A device that the server deleted is saved again first.
@@ -181,7 +219,8 @@ public actor Beams {
     private func send(_ what: String, _ change: [String: Any], for saved: Saved) async throws -> Saved {
         var body = change
         body["token"] = saved.token
-        return try store(try await post("/devices/\(saved.deviceId)/\(what)", body), token: saved.token, fcmToken: saved.fcmToken)
+        return try store(try await post("/devices/\(saved.deviceId)/\(what)", body), token: saved.token,
+                         fcmToken: saved.fcmToken, voipToken: saved.voipToken)
     }
 
     private func sign(userId: String, deviceId: String) async throws -> String {
@@ -250,11 +289,11 @@ public actor Beams {
         defaults.removeObject(forKey: storageKey)
     }
 
-    private func store(_ device: [String: Any], token: String, fcmToken: String) throws -> Saved {
+    private func store(_ device: [String: Any], token: String, fcmToken: String, voipToken: String?) throws -> Saved {
         guard let id = device["device_id"] as? String else { throw BeamsError("The answer from AmarWave is not complete.") }
         let user  = device["user_id"] as? String ?? ""
         let saved = Saved(
-            deviceId: id, token: device["token"] as? String ?? token, fcmToken: fcmToken,
+            deviceId: id, token: device["token"] as? String ?? token, fcmToken: fcmToken, voipToken: voipToken,
             userId: user.isEmpty ? nil : user, interests: device["interests"] as? [String] ?? [], savedAt: Date()
         )
         defaults.set(try JSONEncoder().encode(saved), forKey: storageKey)
