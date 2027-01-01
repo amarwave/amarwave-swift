@@ -1,0 +1,24 @@
+# The app of the test in the simulator. XcodeGen makes the project of it.
+name: CallTest
+options:
+  bundleIdPrefix: io.amarwave.test
+  deploymentTarget: { iOS: "15.0" }
+packages:
+  AmarWave: { path: ../.. }
+targets:
+  CallTest:
+    type: application
+    platform: iOS
+    sources: [CallTest.swift]
+    dependencies:
+      - { package: AmarWave, product: AmarWave }
+      - { package: AmarWave, product: AmarWaveCalls }
+    settings: { CODE_SIGNING_ALLOWED: NO, PRODUCT_BUNDLE_IDENTIFIER: io.amarwave.test.calltest }
+    info:
+      path: Info.plist
+      properties:
+        UIBackgroundModes: [audio, voip]
+        NSMicrophoneUsageDescription: calls
+        NSCameraUsageDescription: calls
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+        UILaunchScreen: {}

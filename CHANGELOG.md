@@ -2,6 +2,12 @@
 
 All notable changes to the AmarWave Swift SDK will be documented in this file.
 
+## 1.7.0
+
+- New: audio and video calls, for two people or a group. Add the product `AmarWaveCalls` to your app. It needs iOS 14 and Xcode 26; apps without calls do not change.
+- `beams.start(fcmToken:)` takes `nil` for an iPhone that only rings for calls.
+- New: `apiUrl`, the address of the API that the client uses.
+
 ## 1.6.0
 
 - The client never gives up. Before, it stopped after 6 failed tries and stayed offline. `maxRetries` still sets a limit; its default is now 0, no limit.
