@@ -3,8 +3,9 @@
 set -eo pipefail
 here=$(cd "$(dirname "$0")" && pwd); cd "${RUNNER_TEMP:-/tmp}"
 HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet livekit livekit-cli
-[ "$NET" = tcp ] && only=(--config-body 'rtc: {force_tcp: true, tcp_port: 7881}') # as in a network without UDP
-livekit-server --dev ${only[@]+"${only[@]}"} > media.log 2>&1 &
+# As in a network without UDP: blocked for this user, so the server and sara are another one.
+[ "$NET" = tcp ] && as=sudo && echo "block drop out quick proto udp from any to any port 7882 user $(id -un)" | sudo pfctl -ef - 2> /dev/null
+${as:-} livekit-server --dev > media.log 2>&1 &
 node "$here/server.mjs" > server.log 2>&1 &
 trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
 sleep 2
@@ -12,7 +13,7 @@ UDID=$(xcrun simctl list devices available -j | node -p "Object.entries(JSON.par
 xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" > /dev/null
 for _ in $(seq 30); do [ "$(sysctl -n vm.loadavg | awk '{print int($2)}')" -lt 10 ] && break; sleep 10; done # a new simulator is busy with itself, and its sound service then stops the app
 echo "calm after $SECONDS s, load $(sysctl -n vm.loadavg)"
-lk room join --url ws://localhost:7880 --api-key devkey --api-secret secret --identity sara --publish-demo test > sara.log 2>&1 &
+${as:-} lk room join --url ws://localhost:7880 --api-key devkey --api-secret secret --identity sara --publish-demo test > sara.log 2>&1 &
 id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' CallTest.app/Info.plist)
 xcrun simctl install booted CallTest.app
 xcrun simctl privacy booted grant microphone "$id"
