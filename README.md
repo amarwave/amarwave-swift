@@ -34,7 +34,7 @@ Or add to `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/amarwave/amarwave-swift", from: "1.6.0"),
+    .package(url: "https://github.com/amarwave/amarwave-swift", from: "1.7.0"),
 ],
 targets: [
     .target(name: "YourApp", dependencies: ["AmarWave"]),
