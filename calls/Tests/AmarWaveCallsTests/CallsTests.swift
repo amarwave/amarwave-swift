@@ -1,6 +1,5 @@
 // The rules of a call, with a small imitation of AmarWave, the media server and the iPhone.
 // Picture and sound are tested in the simulator.
-#if os(iOS) || os(macOS)
 @testable import AmarWave
 @testable import AmarWaveCalls
 import XCTest
@@ -461,4 +460,3 @@ import XCTest
         XCTAssertTrue(line.api.hasPrefix("http"))
     }
 }
-#endif

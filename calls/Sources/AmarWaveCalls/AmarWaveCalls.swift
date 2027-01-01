@@ -1,4 +1,3 @@
-#if os(iOS) || os(macOS)
 @_spi(Calls) import AmarWave
 import Foundation
 
@@ -304,4 +303,3 @@ import Foundation
     DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     return { work.cancel() }
 }
-#endif

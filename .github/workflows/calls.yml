@@ -3,7 +3,7 @@ name: Calls
 on:
   push:
     branches: [main, calls]
-    paths: ["Sources/**", "Tests/**", "Package.swift", ".github/workflows/calls.yml"]
+    paths: ["calls/**", "Sources/**", "Tests/**", ".github/workflows/calls.yml"]
   workflow_dispatch:
 
 permissions:
@@ -16,7 +16,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - run: xcodebuild -version && swift build 2>&1 | grep -vE '^\[|remark:' && swift test 2>&1 | grep -vE '^\[|passed|started\.$'
+      - run: xcodebuild -version && swift test 2>&1 | grep -vE "^\\[|passed|started\\.$"
+        shell: bash
+      - if: always()
+        run: swift test 2>&1 | grep -vE "^\\[|passed|started\\.$"
+        shell: bash
+        working-directory: calls
 
   app:
     name: App for the ${{ matrix.for }}
@@ -28,19 +33,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - run: bash Tests/CallsApp/app.sh ${{ matrix.for }}
+      - run: bash calls/Tests/CallsApp/app.sh ${{ matrix.for }}
       - if: matrix.for == 'simulator'
         uses: actions/upload-artifact@v4
         with: { name: simulator, path: "${{ runner.temp }}/calltest.tgz", retention-days: 3 }
-
-  # An older Xcode cannot read LiveKit. An app without calls must not notice that.
-  without-calls:
-    name: An app without calls, in Xcode 16
-    runs-on: macos-15
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - run: bash Tests/CallsApp/without-calls.sh
 
   # On another Mac, with iOS 18: the simulator of iOS 26 is too slow on these computers.
   calls:
@@ -52,7 +48,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: simulator, path: "${{ runner.temp }}" }
-      - run: tar -xzf "$RUNNER_TEMP/calltest.tgz" -C "$RUNNER_TEMP" && bash Tests/CallsApp/iphone.sh
+      - run: tar -xzf "$RUNNER_TEMP/calltest.tgz" -C "$RUNNER_TEMP" && bash calls/Tests/CallsApp/iphone.sh
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: iphone-pictures, path: "${{ runner.temp }}/shot-*.png", retention-days: 3 }

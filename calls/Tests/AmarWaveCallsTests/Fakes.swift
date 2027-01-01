@@ -1,5 +1,4 @@
 // A small imitation of AmarWave, the media server and the iPhone.
-#if os(iOS) || os(macOS)
 @testable import AmarWaveCalls
 import Foundation
 import LiveKit
@@ -203,4 +202,3 @@ func answeredCall(video: Bool = false) -> Answered {
         id: "c1", video: video, by: "sara", people: ["sara": .joined, "ali": .ringing], version: 1, ended: nil, key: "PUSHKEY"
     ))
 }
-#endif

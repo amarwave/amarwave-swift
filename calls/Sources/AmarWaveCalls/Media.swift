@@ -1,4 +1,3 @@
-#if os(iOS) || os(macOS)
 import AVFoundation
 import LiveKit
 
@@ -184,4 +183,3 @@ import LiveKit
         func room(_: Room, participant _: Participant, trackPublication _: TrackPublication, didUpdateIsMuted _: Bool) { media() }
     }
 }
-#endif

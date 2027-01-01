@@ -1,4 +1,3 @@
-#if os(iOS) || os(macOS)
 import Foundation
 import LiveKit
 
@@ -444,4 +443,3 @@ private let why: TimeInterval = 3
         waiting = []
     }
 }
-#endif

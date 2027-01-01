@@ -1,4 +1,3 @@
-#if os(iOS) || os(macOS)
 import LiveKit
 import SwiftUI
 
@@ -112,4 +111,3 @@ import SwiftUI
         ))
     }
 }
-#endif

@@ -4,7 +4,8 @@ options:
   bundleIdPrefix: io.amarwave.test
   deploymentTarget: { iOS: "15.0" }
 packages:
-  AmarWave: { path: ../.. }
+  AmarWave: { path: ../../.. }
+  AmarWaveCalls: { path: ../.. }
 targets:
   CallTest:
     type: application
@@ -12,7 +13,7 @@ targets:
     sources: [CallTest.swift]
     dependencies:
       - { package: AmarWave, product: AmarWave }
-      - { package: AmarWave, product: AmarWaveCalls }
+      - { package: AmarWaveCalls }
     settings: { CODE_SIGNING_ALLOWED: NO, PRODUCT_BUNDLE_IDENTIFIER: io.amarwave.test.calltest }
     info:
       path: Info.plist
