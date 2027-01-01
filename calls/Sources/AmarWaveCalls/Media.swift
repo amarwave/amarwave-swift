@@ -51,6 +51,8 @@ import LiveKit
     private var audio: LocalAudioTrack?
     private var video: LocalVideoTrack?
     private var closed = false
+    /// The microphone is on, but not published. LiveKit turns off only a published one.
+    private var early = false
     private var byPhone = false
     private var loud = false
     private var forced = false
@@ -89,7 +91,12 @@ import LiveKit
         }
         // Before the sound of the others comes: an iPhone that already plays sound may not find its
         // microphone. Nobody hears it before publish(). With `byPhone` the iPhone has prepared it.
-        if !byPhone, !closed { try await audio?.start() }
+        if !byPhone, !closed, let audio {
+            early = true
+            try await audio.start()
+            if closed { await microphoneOff() }
+        }
+        if closed { throw CancellationError() }
         try await room.connect(url: pass.url, token: pass.token)
     }
 
@@ -97,6 +104,7 @@ import LiveKit
         if let audio, !closed, find(nil, .microphone) == nil {
             if muted { try await audio.mute() }
             try await room.localParticipant.publish(audioTrack: audio)
+            early = false
             if forced { speaker(loud, force: true) } // the start of the sound has changed it
         }
         if let video, !closed, find(nil, .camera) == nil {
@@ -193,6 +201,12 @@ import LiveKit
         }
     }
 
+    private func microphoneOff() async {
+        guard early else { return }
+        early = false
+        await Task.detached { try? AudioManager.shared.stopLocalRecording() }.value
+    }
+
     func close() {
         guard !closed else { return }
         closed = true
@@ -200,6 +214,7 @@ import LiveKit
         let room = room, tracks: [Track?] = [audio, video]
         Task {
             for track in tracks { try? await track?.stop() }
+            await microphoneOff()
             await room.disconnect()
         }
     }
