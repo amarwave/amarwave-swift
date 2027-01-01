@@ -87,6 +87,9 @@ import LiveKit
                 }
             }
         }
+        // Before the sound of the others comes: an iPhone that already plays sound may not find its
+        // microphone. Nobody hears it before publish(). With `byPhone` the iPhone has prepared it.
+        if !byPhone, !closed { try await audio?.start() }
         try await room.connect(url: pass.url, token: pass.token)
     }
 

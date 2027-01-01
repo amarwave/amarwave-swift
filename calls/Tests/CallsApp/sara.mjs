@@ -1,4 +1,5 @@
-// Chrome is sara here: the command line tool of LiveKit cannot call without UDP.
+// Chrome is sara here, with picture and sound. The command line tool of LiveKit has no sound
+// and cannot call without UDP.
 // Before: npm install puppeteer-core livekit-client, in the folder this runs in.
 import { createHmac } from 'node:crypto';
 import { createRequire } from 'node:module';

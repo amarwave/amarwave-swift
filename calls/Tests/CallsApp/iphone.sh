@@ -2,9 +2,9 @@
 # Runs the app of app.sh in the simulator, with a real media server on this computer.
 set -eo pipefail
 here=$(cd "$(dirname "$0")" && pwd); cd "${RUNNER_TEMP:-/tmp}"
-HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet livekit livekit-cli
+HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet livekit
+npm install --no-audit --no-fund puppeteer-core livekit-client > /dev/null
 if [ "$NET" = tcp ]; then # as in a network without UDP
-  npm install --no-audit --no-fund puppeteer-core livekit-client > /dev/null
   livekit-server --dev --config-body 'rtc: {force_tcp: true, tcp_port: 7881}' > media.log 2>&1 &
 else livekit-server --dev > media.log 2>&1 & fi
 node "$here/server.mjs" > server.log 2>&1 &
@@ -14,8 +14,7 @@ UDID=$(xcrun simctl list devices available -j | node -p "Object.entries(JSON.par
 xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" > /dev/null
 for _ in $(seq 30); do [ "$(sysctl -n vm.loadavg | awk '{print int($2)}')" -lt 10 ] && break; sleep 10; done # a new simulator is busy with itself, and its sound service then stops the app
 echo "calm after $SECONDS s, load $(sysctl -n vm.loadavg)"
-if [ "$NET" = tcp ]; then node "$here/sara.mjs" > sara.log 2>&1 &
-else lk room join --url ws://localhost:7880 --api-key devkey --api-secret secret --identity sara --publish-demo test > sara.log 2>&1 & fi
+node "$here/sara.mjs" > sara.log 2>&1 &
 id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' CallTest.app/Info.plist)
 xcrun simctl install booted CallTest.app
 xcrun simctl privacy booted grant microphone "$id"
