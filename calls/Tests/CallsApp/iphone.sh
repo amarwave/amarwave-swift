@@ -36,4 +36,5 @@ xcrun simctl spawn booted log show --last 3m --style compact --predicate 'proces
 [ "$(grep -c '^pictures of sara: many' server.log)" = 6 ]
 [ "$(grep -c '^in the background: no picture, connected' server.log)" = 2 ]
 [ "$(grep -c '^muted true' server.log)" = 2 ]
+[ "$(grep 'selected ICE candidate pair' media.log | grep '"participant": "ali"' | grep -oE '"localProtocol": "[a-z]+"' | sort -u)" = "\"localProtocol\": \"${NET:-udp}\"" ] # the calls really went this way
 echo ALL PASSED
